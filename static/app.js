@@ -152,14 +152,18 @@ $("marketSearch").addEventListener("input",()=>payload&&renderKey());$("snapshot
 function setTheme(theme){
   const dark=theme==="dark";
   document.documentElement.dataset.theme=dark?"dark":"light";
-  $("themeToggle").textContent=dark?"Light mode":"Dark mode";
-  $("themeToggle").setAttribute("aria-pressed",String(dark));
-  document.querySelector('meta[name="theme-color"]').content=dark?"#171819":"#fbfaf7";
+  const toggle=$("themeToggle");
+  if(toggle){
+    toggle.textContent=dark?"Light mode":"Dark mode";
+    toggle.setAttribute("aria-pressed",String(dark));
+  }
+  const themeMeta=document.querySelector('meta[name="theme-color"]');
+  if(themeMeta)themeMeta.content=dark?"#171819":"#fbfaf7";
   try{localStorage.setItem("market-returns-theme",dark?"dark":"light");}catch(_e){}
   if(payload)draw();
 }
 let savedTheme="light";
 try{savedTheme=localStorage.getItem("market-returns-theme")||"light";}catch(_e){}
 setTheme(savedTheme);
-$("themeToggle").addEventListener("click",()=>setTheme(document.documentElement.dataset.theme==="dark"?"light":"dark"));
+if($("themeToggle"))$("themeToggle").addEventListener("click",()=>setTheme(document.documentElement.dataset.theme==="dark"?"light":"dark"));
 load();
