@@ -1,5 +1,32 @@
 # Global Market Analysis — Log Return Visualizer
 
+## Web app
+
+The project includes a Flask web app with regional selectors, custom date ranges,
+cumulative USD-return paths, a return ranking view, and a searchable market key.
+Crypto is available separately and contains BTC, ETH and DOGE.
+
+Run locally from this folder:
+
+```bash
+python -m pip install -r requirements.txt
+python webapp.py
+```
+
+Then open <http://127.0.0.1:5001>.
+
+### Deploy on Render
+
+The app needs a Python backend because price histories and FX rates are fetched
+server-side. `render.yaml` defines the web service. Push this project to a Git
+repository, connect that repository to Render as a Blueprint, and deploy the
+`global-market-atlas` web service. Render installs `requirements.txt` and starts
+the app with Gunicorn. Market data is fetched from Yahoo Finance on each chart
+request; no API key is required.
+
+The regional index list reflects Yahoo Finance coverage and is not an exhaustive
+catalogue of every exchange. Market histories can be unavailable or delayed.
+
 Compares the **cumulative log returns** of **47 indices across 6 regions** — ranked best to worst, grouped by region, in local currency or converted to USD so markets are comparable on one basis.
 
 ## Just run it

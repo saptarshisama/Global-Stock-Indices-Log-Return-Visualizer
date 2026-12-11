@@ -1,0 +1,165 @@
+const hues = {NAMER:210,LATAM:24,APAC:151,EMEA:92,Crypto:286};
+const $ = id => document.getElementById(id);
+let payload=null, charts=[], chartForMarket=new Map(), hiddenMarkets=new Set();
+
+function palette(){return document.documentElement.dataset.theme==="dark"
+  ?{paper:"#171819",panel:"#1d1f21",ink:"#eeeae2",soft:"#d0cbc1",muted:"#aaa69d",grid:"#3d3e3e",blue:"#9bb4ff",series:[73,63,80,55,68,84,59,77,49]}
+  :{paper:"#fbfaf7",panel:"#fbfaf7",ink:"#171717",soft:"#33312d",muted:"#6c6a65",grid:"#dedbd3",blue:"#1645df",series:[39,48,33,58,44,29,53,36,63]};}
+function marketColor(m,i=0){const p=palette();return `hsl(${hues[m.region]??170} 66% ${p.series[i%p.series.length]}%)`;}
+function params(){
+  const period=$("period").value, p=new URLSearchParams({region:$("region").value,period});
+  if(period==="custom"){
+    const start=$("startDate").value,end=$("endDate").value;
+    if(!start||!end)throw Error("Choose both dates.");
+    if(start>=end)throw Error("Start date must be earlier than end date.");
+    p.set("start",start);p.set("end",end);
+  }
+  return p;
+}
+function lineData(m){
+  const origin=Date.parse(`${payload.start}T12:00:00Z`);
+  return m.dates.map((d,i)=>({x:(Date.parse(`${d}T12:00:00Z`)-origin)/86400000,y:m.returns[i]}));
+}
+function commonOptions(){const p=palette();return {parsing:false,maintainAspectRatio:false,animation:false,
+  interaction:{mode:"nearest",intersect:false,axis:"x"},
+  plugins:{legend:{display:false},tooltip:{backgroundColor:p.panel,borderColor:p.blue,borderWidth:1,
+    titleColor:p.ink,bodyColor:p.soft,callbacks:{label:c=>`${c.dataset.label}: ${c.parsed.y>=0?"+":""}${c.parsed.y.toFixed(2)}%`}}},
+  scales:{x:{type:"linear",grid:{display:false},ticks:{color:p.muted,maxTicksLimit:7,callback:v=>new Date(Date.parse(`${payload.start}T12:00:00Z`)+v*86400000).toLocaleDateString(undefined,{month:"short",day:"numeric"})}},
+    y:{grid:{color:p.grid},ticks:{color:p.muted,callback:v=>`${v>=0?"+":""}${v}%`}}}};}
+function addLineChart(container,markets,title){
+  const section=document.createElement("section");section.className="region-chart";
+  const h=document.createElement("h3");h.textContent=title;section.append(h);
+  const wrap=document.createElement("div");wrap.className="region-canvas";
+  const canvas=document.createElement("canvas");wrap.append(canvas);section.append(wrap);container.append(section);
+  const counts={};
+  const datasets=markets.map(m=>{const i=counts[m.region]||0;counts[m.region]=i+1;
+    chartForMarket.set(m.name,charts.length);
+    return {label:m.name,data:lineData(m),borderColor:marketColor(m,i),backgroundColor:marketColor(m,i),borderWidth:1.6,pointRadius:0,pointHitRadius:5,tension:.12,spanGaps:true};});
+  const opts=commonOptions();opts.scales.y.title={display:true,text:"Return (%)",color:palette().muted};
+  const chartIndex=charts.length;
+  charts.push(new Chart(canvas,{type:"line",data:{datasets},options:opts}));
+  markets.forEach((m,i)=>{if(hiddenMarkets.has(m.name))charts[chartIndex].setDatasetVisibility(i,false);});
+  charts[chartIndex].update();
+}
+function rankedChart(container){
+  const p=palette();
+  const ranked=[...payload.markets].sort((a,b)=>a.return-b.return);
+  const canvas=document.createElement("canvas");container.append(canvas);
+  charts.push(new Chart(canvas,{
+    type:"bar",
+    data:{labels:ranked.map(m=>m.name),datasets:[{
+      data:ranked.map(m=>m.return),
+      backgroundColor:ranked.map((m,i)=>marketColor(m,i)),borderRadius:3}]},
+    options:{indexAxis:"y",maintainAspectRatio:false,animation:false,
+      plugins:{legend:{display:false},tooltip:{backgroundColor:p.panel,borderColor:p.blue,borderWidth:1,titleColor:p.ink,bodyColor:p.soft,callbacks:{label:c=>` ${c.raw>=0?"+":""}${c.raw.toFixed(2)}%`}}},
+      scales:{x:{grid:{color:p.grid},ticks:{color:p.muted,callback:v=>`${v}%`}},
+        y:{grid:{display:false},ticks:{color:p.soft,font:{size:10}}}}}
+  }));
+}
+function riskChart(container){
+  const p=palette();
+  const canvas=document.createElement("canvas");container.append(canvas);
+  const points=payload.markets.map((m,i)=>({x:m.volatility,y:m.return,name:m.name,color:marketColor(m,i)}));
+  charts.push(new Chart(canvas,{type:"scatter",data:{datasets:payload.markets.map((m,i)=>({label:m.name,data:[points[i]],backgroundColor:points[i].color,pointRadius:5}))},
+    options:{...commonOptions(),plugins:{...commonOptions().plugins,tooltip:{...commonOptions().plugins.tooltip,callbacks:{label:c=>`${c.dataset.label}: ${c.parsed.y>=0?"+":""}${c.parsed.y.toFixed(1)}% return · ${c.parsed.x.toFixed(1)}% volatility`}}},
+      scales:{x:{title:{display:true,text:"Annualised volatility (%)",color:p.muted},grid:{color:p.grid},ticks:{color:p.muted}},y:{title:{display:true,text:"Cumulative return (%)",color:p.muted},grid:{color:p.grid},ticks:{color:p.muted,callback:v=>`${v}%`}}}}}));
+}
+function draw(){
+  charts.forEach(c=>c.destroy());charts=[];chartForMarket.clear();
+  const box=$("chartPanels");box.replaceChildren();
+  const type=$("chartType").value;
+  if(type==="regions"){
+    const groupOrder=["NAMER","LATAM","EMEA","APAC","Crypto"];
+    const present=groupOrder.filter(r=>payload.markets.some(m=>m.region===r));
+    present.forEach(r=>addLineChart(box,payload.markets.filter(m=>m.region===r),r));
+    $("chartTitle").textContent="Cumulative return by region (%)";
+    $("chartHelp").textContent="Hover for values. Use the market key below to show or hide individual lines.";
+  } else if(type==="line"){
+    addLineChart(box,payload.markets,"All markets");
+    $("chartTitle").textContent="All markets · cumulative return (%)";
+    $("chartHelp").textContent="Hover for values. Use the market key below to show or hide individual lines.";
+  } else if(type==="bar"){
+    rankedChart(box);$("chartTitle").textContent="Return ranking (%)";
+    $("chartHelp").textContent="Total cumulative return over the selected period.";
+  } else {
+    riskChart(box);$("chartTitle").textContent="Risk vs. return";
+    $("chartHelp").textContent="Hover over a point to identify the market.";
+  }
+  renderKey();$("snapshot").disabled=false;
+}
+function renderKey(){
+  const list=$("marketList");list.replaceChildren();
+  if($("chartType").value==="bar"||$("chartType").value==="risk"){
+    list.innerHTML='<div class="empty">The market key is available for line charts.</div>';return;
+  }
+  const query=$("marketSearch").value.trim().toLowerCase();
+  const regionIndex={};
+  payload.markets.forEach(m=>{
+    const colorIndex=regionIndex[m.region]||0;regionIndex[m.region]=colorIndex+1;
+    if(query&&!m.name.toLowerCase().includes(query))return;
+    const row=document.createElement("label");row.className="market-toggle";
+    const check=document.createElement("input");check.type="checkbox";check.checked=!hiddenMarkets.has(m.name);
+    const swatch=document.createElement("i");swatch.className="swatch";swatch.style.backgroundColor=marketColor(m,colorIndex);
+    const name=document.createElement("span");name.className="market-name";name.textContent=m.name;
+    const ret=document.createElement("span");ret.className=`market-return ${m.return>=0?"positive":"negative"}`;ret.textContent=`${m.return>=0?"+":""}${m.return.toFixed(1)}%`;
+    check.addEventListener("change",()=>{if(check.checked)hiddenMarkets.delete(m.name);else hiddenMarkets.add(m.name);const ci=chartForMarket.get(m.name);if(ci!==undefined){const di=charts[ci].data.datasets.findIndex(d=>d.label===m.name);charts[ci].setDatasetVisibility(di,check.checked);charts[ci].update();}});
+    row.append(check,swatch,name,ret);list.append(row);
+  });
+  if(!list.children.length)list.innerHTML='<div class="empty">No markets match that search.</div>';
+}
+function summary(){
+  $("periodLabel").textContent=`${payload.start} → ${payload.end}`;
+  $("marketCount").textContent=`${payload.markets.length} / ${payload.requested}`;
+  const misses=[...payload.failed.map(x=>`${x.name}: ${x.reason}`),...payload.fx_failed.map(x=>`${x.currency} FX: ${x.reason}`)];
+  $("failureNote").textContent=misses.length?`Unavailable (${misses.length}): ${misses.slice(0,8).join(" · ")}${misses.length>8?" …":""}`:"All requested market histories loaded.";
+}
+async function load(forceRefresh=false){
+  const status=$("status");status.className="status";status.textContent="Loading market data…";$("refresh").disabled=true;$("snapshot").disabled=true;
+  try{const query=params();if(forceRefresh)query.set("refresh","1");const res=await fetch(`/api/returns?${query}`),body=await res.json();if(!res.ok)throw Error(body.error||"Data request failed.");if(!body.markets.length)throw Error("No market histories were available.");payload=body;summary();draw();status.textContent=`Loaded ${body.markets.length} of ${body.requested} markets.`;}
+  catch(e){status.className="status error";status.textContent=e.message;}
+  finally{$("refresh").disabled=false;}
+}
+function snapshot(){
+  if(!charts.length)return;
+  const canvases=charts.map(c=>c.canvas), width=Math.max(...canvases.map(c=>c.width)), header=58, gap=14;
+  const type=$("chartType").value;
+  const labeledMarkets=type==="bar"?[]:payload.markets.filter(m=>!hiddenMarkets.has(m.name));
+  const columns=3, rows=Math.ceil(labeledMarkets.length/columns);
+  const keyHeight=labeledMarkets.length?34+rows*21:0;
+  const height=header+canvases.reduce((n,c)=>n+c.height,0)+gap*(canvases.length-1)+keyHeight;
+  const out=document.createElement("canvas");out.width=width;out.height=height;
+  const p=palette();const ctx=out.getContext("2d");ctx.fillStyle=p.paper;ctx.fillRect(0,0,width,height);
+  ctx.fillStyle=p.ink;ctx.font="600 18px Georgia, serif";ctx.fillText($("chartTitle").textContent,18,25);
+  ctx.fillStyle=p.muted;ctx.font="12px 'Courier New', monospace";ctx.fillText(`${payload.start} to ${payload.end} · USD`,18,45);
+  let y=header;canvases.forEach(c=>{ctx.drawImage(c,0,y,width,c.height);y+=c.height+gap;});
+  if(labeledMarkets.length){
+    y+=4;ctx.fillStyle=p.blue;ctx.font="600 12px 'Courier New', monospace";ctx.fillText("MARKET · RETURN AT END",18,y+12);
+    const colWidth=(width-36)/columns, regionOrder={};
+    labeledMarkets.forEach((m,i)=>{
+      const colorIndex=type==="risk"?i:(regionOrder[m.region]||0);
+      if(type!=="risk")regionOrder[m.region]=colorIndex+1;
+      const x=18+(i%columns)*colWidth, yy=y+34+Math.floor(i/columns)*21;
+      ctx.fillStyle=marketColor(m,colorIndex);ctx.fillRect(x,yy-8,8,8);
+      ctx.fillStyle=p.soft;ctx.font="11px Georgia, serif";
+      ctx.fillText(`${m.name}  ${m.return>=0?"+":""}${m.return.toFixed(1)}%`,x+14,yy);
+    });
+  }
+  const a=document.createElement("a");a.download=`market-returns-${payload.start}-to-${payload.end}.png`;a.href=out.toDataURL("image/png");a.click();
+}
+$("period").addEventListener("change",()=>$("customDates").hidden=$("period").value!=="custom");
+$("refresh").addEventListener("click",()=>load(true));$("chartType").addEventListener("change",()=>payload&&draw());
+$("marketSearch").addEventListener("input",()=>payload&&renderKey());$("snapshot").addEventListener("click",snapshot);
+function setTheme(theme){
+  const dark=theme==="dark";
+  document.documentElement.dataset.theme=dark?"dark":"light";
+  $("themeToggle").textContent=dark?"Light mode":"Dark mode";
+  $("themeToggle").setAttribute("aria-pressed",String(dark));
+  document.querySelector('meta[name="theme-color"]').content=dark?"#171819":"#fbfaf7";
+  try{localStorage.setItem("market-returns-theme",dark?"dark":"light");}catch(_e){}
+  if(payload)draw();
+}
+let savedTheme="light";
+try{savedTheme=localStorage.getItem("market-returns-theme")||"light";}catch(_e){}
+setTheme(savedTheme);
+$("themeToggle").addEventListener("click",()=>setTheme(document.documentElement.dataset.theme==="dark"?"light":"dark"));
+load();

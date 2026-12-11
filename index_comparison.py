@@ -113,6 +113,7 @@ INDICES: dict[str, tuple[str, str, str, int]] = {
     # --- Crypto benchmarks — already quoted in USD ------------------------
     "BTC/USD (Bitcoin)": ("BTC-USD", "Crypto", "USD", 1),
     "ETH/USD (Ethereum)": ("ETH-USD", "Crypto", "USD", 3),
+    "DOGE/USD (Dogecoin)": ("DOGE-USD", "Crypto", "USD", 3),
 }
 
 # Tried and rejected: Yahoo returns no rows for these over any window tested.
@@ -130,6 +131,18 @@ INDICES: dict[str, tuple[str, str, str, int]] = {
 #   ^MERV (Argentina)              — only 64 rows and no currency reported
 
 REGION_ORDER = ["Americas", "Europe", "Asia", "Oceania", "Africa", "Crypto"]
+REGION_GROUPS = {
+    "world": None,
+    "emea": {"Europe", "Africa"},
+    "namer": {"Americas"},
+    "latam": {"Americas"},
+    "apac": {"Asia", "Oceania"},
+    "crypto": {"Crypto"},
+}
+REGION_LABELS = {
+    "world": "All the world", "emea": "EMEA", "namer": "NAMER",
+    "latam": "LATAM", "apac": "APAC", "crypto": "Crypto",
+}
 
 # Selection presets. Tier 1 is twenty indices, tier 1+2 is thirty, and "all" is
 # everything that resolves — which is what the menu offers.
@@ -599,7 +612,8 @@ def plot_by_region(series, start, end, theme="dark", out=None, show=True,
 
         # Scale to this region, always including zero so the baseline means
         # the same thing in every panel.
-        pv = np.concatenate([s.cum_log for s in members]) * 100.0
+        pv = np.concatenate([(np.exp(s.cum_log) - 1.0) * 100.0
+                             for s in members])
         lo, hi = min(pv.min(), 0.0), max(pv.max(), 0.0)
         pad = (hi - lo) * 0.12 or 1.0
         ylim = (lo - pad, hi + pad)
@@ -615,7 +629,7 @@ def plot_by_region(series, start, end, theme="dark", out=None, show=True,
             styles.append((colour, dashes))
             lead = i == 0
             line, = ax.plot(
-                s.index, s.cum_log * 100.0, color=colour,
+                s.index, (np.exp(s.cum_log) - 1.0) * 100.0, color=colour,
                 linewidth=2.4 if lead else 1.5,
                 alpha=1.0 if lead else 0.95,
                 solid_capstyle="round", zorder=3 if lead else 2,
@@ -680,7 +694,7 @@ def plot_by_region(series, start, end, theme="dark", out=None, show=True,
     fig_h = header_in + 3.1 * nrow
     basis = "in USD" if usd else "in Local Currency"
     fig.text(0.055, 1 - 0.42 / fig_h,
-             title or f"Cumulative Log Returns by Region, {basis}",
+             title or f"Cumulative Returns by Region, {basis}",
              fontsize=16, color=t["ink"], fontweight="semibold",
              va="center", ha="left")
     fig.text(0.055, 1 - 0.72 / fig_h,
@@ -730,7 +744,7 @@ def plot(series, start, end, theme="dark", out=None, show=True,
         colour = t["hues"][hue_key]
         extreme = s is best or s is worst
         line, = ax.plot(
-            s.index, s.cum_log * 100.0,
+            s.index, (np.exp(s.cum_log) - 1.0) * 100.0,
             color=colour,
             linewidth=2.2 if extreme else 1.4,
             alpha=1.0 if extreme else 0.72,
@@ -747,7 +761,7 @@ def plot(series, start, end, theme="dark", out=None, show=True,
     # few percent of each other, so direct-labelling all of them produces a wall
     # of text with crossing leader lines that cannot be traced back to a line.
     # The full ranking goes to the printed table instead (see print_table).
-    finals = np.array([s.final_log * 100.0 for s in ranked])
+    finals = np.array([s.pct for s in ranked])
     labelled_idx = sorted(set(list(range(n_label)) +
                              list(range(len(ranked) - n_label, len(ranked)))))
     # n_label=0 is a valid request for a chart with no end labels at all, so an
@@ -783,9 +797,9 @@ def plot(series, start, end, theme="dark", out=None, show=True,
     # to identify it, so name it where it peaks.
     peak = max(ranked, key=lambda s: s.cum_log.max())
     pk_i = int(np.argmax(peak.cum_log))
-    pk_y = peak.cum_log[pk_i] * 100.0
+    pk_y = (np.exp(peak.cum_log[pk_i]) - 1.0) * 100.0
     # Only worth annotating if the peak is well clear of where the line ends.
-    if pk_y - peak.final_log * 100.0 > span * 0.12:
+    if pk_y - peak.pct > span * 0.12:
         hue_key, _ = REGION_STYLE[peak.region]
         ax.annotate(
             f"{peak.name.split(' (')[0]} peaked "
@@ -810,10 +824,7 @@ def plot(series, start, end, theme="dark", out=None, show=True,
     ax.spines["bottom"].set_color(t["axis"])
     ax.tick_params(colors=t["muted"], labelsize=9, length=0)
 
-    # The axis is in log units x100; the end labels quote simple returns
-    # (exp(x)-1), which diverge from it as magnitude grows. Say so, so the two
-    # numbers are never read as the same scale.
-    ax.set_ylabel("Cumulative log return  (log units x 100)",
+    ax.set_ylabel("Cumulative return (%)",
                   fontsize=10, color=t["ink_soft"], labelpad=10)
 
     # --- titles -----------------------------------------------------------
@@ -826,7 +837,7 @@ def plot(series, start, end, theme="dark", out=None, show=True,
     regions = [r for r in REGION_ORDER if any(s.region == r for s in ranked)]
     scope = " + ".join(regions) if len(regions) <= 2 else "Global Indices"
     fig.text(0.055, 0.955,
-             title or f"Cumulative Log Returns — {scope}, {basis}",
+             title or f"Cumulative Returns — {scope}, {basis}",
              fontsize=17, color=t["ink"], fontweight="semibold", va="bottom")
     sub = (f"{start} to {end}   ·   {len(ranked)} markets   ·   "
            f"best {best.pct:+.1f}% {best.name.split(' (')[0]}   ·   "
@@ -949,89 +960,56 @@ def _ask_date(prompt, default):
 
 def run_interactive(args):
     """Fill `args` by asking. Returns args, or None if the user quits."""
-    tier_counts = {k: sum(1 for v in INDICES.values() if pred(v[3]))
-                   for k, (_lbl, pred) in SELECTIONS.items()}
-
     print(f"\n{RULE}")
     print("  GLOBAL MARKET ANALYSIS - cumulative log returns")
     print(f"  {len(INDICES)} indices across {len(REGION_ORDER)} regions")
     print(RULE)
 
-    start_choice = _ask(
-        "How do you want to start?",
-        {
-            "quick": ("Quick default",
-                      "Year to date / Top 20 / local currency / per-region panels"),
-            "custom": ("Customise everything", "Answer a few questions"),
-            "quit": ("Quit", ""),
-        },
-        "quick")
-
-    if start_choice == "quit":
-        return None
-
-    if start_choice == "quick":
-        args.period, args.selection, args.usd = "ytd", "top20", False
-        print("\n  Running the quick default...")
-        return args
-
-    # --- which markets ----------------------------------------------------
-    args.selection = _ask(
-        "Which indices?",
-        {k: (f"{lbl} ({tier_counts[k]} indices)",
-             "slower to fetch" if tier_counts[k] > 30 else "")
-         for k, (lbl, _p) in SELECTIONS.items()},
-        "top20")
-
     region_choice = _ask(
-        "Limit to a region?",
-        {"all": ("All regions", "")} |
-        {r.lower(): (r, "") for r in REGION_ORDER},
-        "all")
-    args.region = None if region_choice == "all" else [region_choice]
+        "Which part of the world?",
+        {k: (REGION_LABELS[k], {
+            "emea": "Europe, Middle East and Africa (available markets)",
+            "namer": "North America (US and Canada)",
+            "latam": "Latin America (Brazil and Mexico)",
+            "apac": "Asia and Oceania", "crypto": "Bitcoin and Ethereum",
+        }.get(k, "All available markets")) for k in REGION_GROUPS}, "world")
+    args.region_group = region_choice
+    args.selection = "all"
+    args.usd = True
 
     # --- time window ------------------------------------------------------
     window = _ask(
-        "Over what period?",
-        {"ytd": ("Year to date", ""), "1m": ("Last month", ""),
-         "3m": ("Last 3 months", ""), "6m": ("Last 6 months", ""),
-         "1y": ("Last year", ""), "custom": ("Exact dates", "")},
+        "What date range should the chart cover?",
+        {"ytd": ("Year to date", "From January 1 through the end date"),
+         "1m": ("Last 30 days", "A rolling month, ending today"),
+         "3m": ("Last 3 months", "A rolling 3 months, ending today"),
+         "6m": ("Last 6 months", "A rolling 6 months, ending today"),
+         "1y": ("Last 12 months", "A rolling year, ending today"),
+         "custom": ("Choose start and end dates", "")},
         "ytd")
     if window == "custom":
         today = date.today().strftime("%Y-%m-%d")
         args.end = _ask_date("End date", today)
         default_start = f"{datetime.strptime(args.end, '%Y-%m-%d').year}-01-01"
-        args.start = _ask_date("Start date", default_start)
+        while True:
+            args.start = _ask_date("Start date", default_start)
+            if datetime.strptime(args.start, "%Y-%m-%d") < datetime.strptime(
+                    args.end, "%Y-%m-%d"):
+                break
+            print("  Start date must be earlier than the end date. Try again.")
+            default_start = (datetime.strptime(args.end, "%Y-%m-%d") -
+                             timedelta(days=1)).strftime("%Y-%m-%d")
     else:
         args.period = window
 
     # --- currency basis ---------------------------------------------------
-    basis = _ask(
-        "Which currency basis?",
-        {"local": ("Local currency",
-                   "How each market did at home"),
-         "usd": ("Convert to USD",
-                 "What a USD-based investor earned, including currency moves")},
-        "local")
-    args.usd = basis == "usd"
-
-    # --- presentation -----------------------------------------------------
-    view = _ask(
-        "Which chart layout?",
-        {"panels": ("One panel per region", "Every index individually coloured"),
-         "combined": ("All on one axis", "Best for comparing whole regions")},
-        "panels")
-    args.combined = view == "combined"
-
-    args.theme = _ask("Colour theme?",
-                      {"dark": ("Dark", ""), "light": ("Light", "")}, "dark")
-
-    print()
-    if _ask_yes_no("Save the chart to a file as well?", False):
-        suggested = f"chart-{args.selection}{'-usd' if args.usd else ''}.png"
-        out = _input(f"  Filename [{suggested}]: ")
-        args.out = out or suggested
-
+    args.chart = _ask("How would you like to see the results?", {
+        "combined": ("All markets over time", "Cumulative return (%) on one chart"),
+        "panels": ("Separate charts by region", "Compare markets within each region"),
+        "ranking": ("Return ranking", "Compare total gains and losses"),
+        "risk": ("Risk vs. return", "Compare returns with annual volatility"),
+    }, "combined")
+    args.combined = args.chart == "combined"
     args.currency_note = True
     return args
 
@@ -1043,6 +1021,50 @@ def select_universe(selection, regions):
     if regions:
         chosen = {k: v for k, v in chosen.items() if v[1] in regions}
     return chosen
+
+
+def plot_summary(series, chart, start, end, theme="dark", out=None,
+                 show=True, usd=False):
+    """Draw compact summary views: return ranking or risk/return scatter."""
+    if not series:
+        print("No data fetched — nothing to plot.")
+        return
+    t = THEMES[theme]
+    fig, ax = plt.subplots(figsize=(13, 8), facecolor=t["surface"])
+    ax.set_facecolor(t["surface"])
+    ranked = sorted(series, key=lambda s: s.pct)
+    if chart == "ranking":
+        colors = [t["hues"][REGION_STYLE[s.region][0]] for s in ranked]
+        ax.barh([s.name for s in ranked], [s.pct for s in ranked], color=colors)
+        ax.set_xlabel("Total return (%)")
+        ax.set_title("Return ranking")
+        ax.axvline(0, color=t["axis"])
+    else:
+        for s in series:
+            color = t["hues"][REGION_STYLE[s.region][0]]
+            ax.scatter(s.vol, s.pct, color=color, s=55)
+            ax.annotate(s.name, (s.vol, s.pct), xytext=(5, 4),
+                        textcoords="offset points", fontsize=8, color=t["ink"])
+        ax.set_xlabel("Annualised volatility (%)")
+        ax.set_ylabel("Total return (%)")
+        ax.set_title("Risk vs. return")
+        ax.axhline(0, color=t["axis"], linewidth=.8)
+    ax.set_title(f"{ax.get_title()} — {start} to {end} ({'USD' if usd else 'local'})",
+                 color=t["ink"])
+    ax.tick_params(colors=t["ink_soft"])
+    ax.xaxis.label.set_color(t["ink_soft"])
+    ax.yaxis.label.set_color(t["ink_soft"])
+    ax.grid(axis="x", color=t["grid"], alpha=.7)
+    for spine in ax.spines.values():
+        spine.set_color(t["axis"])
+    fig.tight_layout()
+    if out:
+        fig.savefig(out, dpi=160, facecolor=t["surface"], bbox_inches="tight")
+        print(f"Saved chart to {out}")
+    if show:
+        plt.show()
+    else:
+        plt.close(fig)
 
 
 # --------------------------------------------------------------------------
@@ -1074,6 +1096,8 @@ def main(argv=None):
                         "markets (default: 3)")
     p.add_argument("--selection", default="top20", choices=list(SELECTIONS),
                    help="which indices to include (default: top20)")
+    p.add_argument("--chart", choices=["panels", "combined", "ranking", "risk"],
+                   default="panels", help="visualisation type")
     p.add_argument("--no-table", action="store_true",
                    help="skip the ranked table printed after the chart")
     p.add_argument("--quiet", action="store_true", help="suppress progress output")
@@ -1097,6 +1121,11 @@ def main(argv=None):
         if run_interactive(args) is None:
             return 0
 
+    group = getattr(args, "region_group", None)
+    if group:
+        regions = REGION_GROUPS[group]
+        args.region = [r for r in REGION_ORDER if r in regions] if regions else None
+
     if args.no_show:
         matplotlib.use("Agg")
 
@@ -1118,6 +1147,12 @@ def main(argv=None):
                 wanted.append(key)
 
     universe = select_universe(args.selection, wanted)
+    if group == "namer":
+        universe = {n: v for n, v in universe.items()
+                    if "(USA)" in n or "(Canada)" in n}
+    elif group == "latam":
+        universe = {n: v for n, v in universe.items()
+                    if "(Brazil)" in n or "(Mexico)" in n}
     if not universe:
         where = f" in {', '.join(wanted)}" if wanted else ""
         raise SystemExit(
@@ -1146,13 +1181,16 @@ def main(argv=None):
     # Per-region panels are the default view: they answer "who leads where"
     # without the reader needing to know any flags. --combined restores the
     # all-on-one-axis chart.
-    panels = not args.combined
+    panels = not args.combined and args.chart == "panels"
 
     if series and not args.no_table:
         print_table(sorted(series, key=lambda s: s.final_log, reverse=True),
                     region_order=panels)
 
-    if panels:
+    if args.chart in ("ranking", "risk"):
+        plot_summary(series, args.chart, start, end, theme=args.theme,
+                     out=args.out, show=not args.no_show, usd=args.usd)
+    elif panels:
         plot_by_region(series, start, end, theme=args.theme, out=args.out,
                        show=not args.no_show,
                        currency_note=args.currency_note,
