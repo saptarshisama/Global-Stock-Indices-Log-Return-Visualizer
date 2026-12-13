@@ -1,6 +1,6 @@
 const hues = {NAMER:210,LATAM:24,APAC:151,EMEA:92,Crypto:286};
 const $ = id => document.getElementById(id);
-let payload=null, charts=[], chartForMarket=new Map(), hiddenMarkets=new Set();
+let payload=null, charts=[], chartForMarket=new Map(), hiddenMarkets=new Set(), loadSequence=0;
 let economyPayload=null;
 
 function palette(){return document.documentElement.dataset.theme==="dark"
@@ -123,9 +123,42 @@ function money(value){
   return `$${Math.round(value).toLocaleString()}`;
 }
 function percent(value){return value==null||!Number.isFinite(value)?"—":`${value>=0?"+":""}${value.toFixed(2)}%`;}
+function renderCountryData(e){
+  const rows=e?.countries||[],grid=$("countryData");
+  const withGdp=rows.filter(row=>row.gdp_usd!=null).length;
+  const withExchange=rows.filter(row=>row.usd_exchange_rate!=null).length;
+  $("countryCount").textContent=rows.length?`${withGdp} / ${rows.length} GDP · ${withExchange} currency rates`:"No country data for this selection";
+  if(!rows.length){grid.innerHTML='<div class="empty">Country GDP and currency details are not available for this selection.</div>';return;}
+  grid.replaceChildren(...rows.map(row=>{
+    const card=document.createElement("article");card.className="country-card";
+    const heading=document.createElement("div");heading.className="country-card-heading";
+    const name=document.createElement("strong");name.textContent=row.country;
+    const code=document.createElement("span");code.textContent=row.code;
+    heading.append(name,code);
+    const currency=document.createElement("div");currency.className="country-currency";
+    currency.textContent=`${row.currency_name} · ${row.currency_code}`;
+    const metrics=document.createElement("div");metrics.className="country-metrics";
+    const rateYear=row.exchange_year?` · ${row.exchange_year}`:"";
+    const exchange=row.usd_exchange_rate==null?"—":`1 USD ≈ ${Number(row.usd_exchange_rate).toLocaleString(undefined,{maximumFractionDigits:4})} ${row.currency_code}${rateYear}`;
+    const gdpYear=row.gdp_year?` · ${row.gdp_year}`:"";
+    const facts=[["GDP",row.gdp_usd==null?"—":`${money(row.gdp_usd)}${gdpYear}`],
+      ["GDP growth",percent(row.gdp_growth_pct)],["GDP per capita",money(row.gdp_per_capita_usd)],
+      ["Inflation",percent(row.inflation_pct)],["Official exchange rate",exchange]];
+    facts.forEach(([label,value])=>{
+      const fact=document.createElement("div");fact.className="country-fact";
+      const key=document.createElement("span");key.textContent=label;
+      const val=document.createElement("strong");val.textContent=value;
+      fact.append(key,val);metrics.append(fact);
+    });
+    card.append(heading,currency,metrics);return card;
+  }));
+}
 function renderEconomy(body){
   economyPayload=body;
   const e=body.economy, board=body.leaderboard, cards=$("economyCards");
+  const regionLabels={world:"All markets",apac:"APAC",emea:"EMEA",namer:"NAMER",latam:"LATAM",crypto:"Crypto"};
+  $("economyTitle").textContent=`${regionLabels[body.region]||"Selected region"} economy`;
+  renderCountryData(e);
   if(!e?.available){
     cards.innerHTML=`<div class="empty">${e?.message||"Regional indicators are temporarily unavailable."}</div>`;
     $("economyPeriod").textContent="Annual indicators";
@@ -148,7 +181,7 @@ function renderEconomy(body){
     const years=e.year_from&&e.year_to?(e.year_from===e.year_to?e.year_to:`${e.year_from}–${e.year_to}`):"latest available years";
     $("economyPeriod").textContent=`Annual indicators · ${years}`;
     const c=e.coverage||{};
-    $("economyNote").textContent=`World Bank annual data · coverage among ${c.markets||0} tracked countries: GDP ${c.gdp||0}, growth ${c.growth||0}, per capita ${c.per_capita||0}, inflation ${c.inflation||0}. Per capita is regional GDP divided by regional population.`;
+    $("economyNote").textContent=`World Bank annual data · coverage among ${c.markets||0} tracked countries: GDP ${c.gdp||0}, growth ${c.growth||0}, per capita ${c.per_capita||0}, inflation ${c.inflation||0}, exchange rate ${c.exchange_rate||0}. Per capita is regional GDP divided by regional population.`;
   }
   if(!board?.available){
     $("leaderMonthTop").textContent="";$("leaderMonthBottom").textContent="";
@@ -175,18 +208,20 @@ function renderEconomy(body){
   $("economyNote").textContent+=` Monthly index coverage: ${covered} of ${configured} tracked countries. Country returns compare the previous two month ends in USD.`;
 }
 async function load(forceRefresh=false){
+  const sequence=++loadSequence;
   const status=$("status"),refresh=$("refresh");
   status.className="status";status.textContent=forceRefresh?"Refreshing market data…":"Loading market data…";
   refresh.disabled=true;refresh.classList.add("is-loading");refresh.setAttribute("aria-busy","true");
   $("refreshLabel").textContent=forceRefresh?"Refreshing…":"Loading…";
   $("snapshot").disabled=true;
   try{const query=params();if(forceRefresh)query.set("refresh","1");const region=$("region").value;const [marketResult,economyResult]=await Promise.allSettled([fetch(`/api/returns?${query}`).then(async r=>{const b=await r.json();if(!r.ok)throw Error(b.error||"Data request failed.");return b;}),fetch(`/api/economy?region=${encodeURIComponent(region)}${forceRefresh?"&refresh=1":""}`).then(async r=>{const b=await r.json();if(!r.ok)throw Error(b.error||"Economy request failed.");return b;})]);
+    if(sequence!==loadSequence)return;
     if(marketResult.status==="rejected")throw marketResult.reason;
     const body=marketResult.value;if(!body.markets.length)throw Error("No market histories were available.");payload=body;summary();draw();
     if(economyResult.status==="fulfilled")renderEconomy(economyResult.value);else renderEconomy({economy:{available:false,message:"Regional indicators are temporarily unavailable."},leaderboard:{available:false,message:"Monthly country returns are temporarily unavailable."}});
     status.textContent=`Loaded ${body.markets.length} of ${body.requested} markets.`;}
-  catch(e){status.className="status error";status.textContent=e.message;}
-  finally{refresh.disabled=false;refresh.classList.remove("is-loading");refresh.setAttribute("aria-busy","false");$("refreshLabel").textContent="Refresh data";}
+  catch(e){if(sequence===loadSequence){status.className="status error";status.textContent=e.message;}}
+  finally{if(sequence===loadSequence){refresh.disabled=false;refresh.classList.remove("is-loading");refresh.setAttribute("aria-busy","false");$("refreshLabel").textContent="Refresh data";}}
 }
 function snapshot(){
   if(!charts.length)return;
@@ -218,6 +253,7 @@ function snapshot(){
 $("period").addEventListener("change",()=>$("customDates").hidden=$("period").value!=="custom");
 $("refresh").addEventListener("click",()=>load(true));$("chartType").addEventListener("change",()=>payload&&draw());
 $("marketSearch").addEventListener("input",()=>payload&&renderKey());$("snapshot").addEventListener("click",snapshot);
+$("region").addEventListener("change",()=>{hiddenMarkets.clear();load();});
 function setTheme(theme){
   const dark=theme==="dark";
   document.documentElement.dataset.theme=dark?"dark":"light";

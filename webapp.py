@@ -16,6 +16,7 @@ app = Flask(__name__)
 _cache = {}
 _cache_lock = Lock()
 _economy_cache = {}
+_world_bank_cache = {}
 
 # One representative national equity benchmark per country. Regional and
 # multi-country composites are excluded from the country leaderboard.
@@ -60,7 +61,27 @@ WB_INDICATORS = (
     "NY.GDP.PCAP.CD",       # GDP per capita, current US$
     "FP.CPI.TOTL.ZG",       # Inflation, consumer prices, annual %
     "SP.POP.TOTL",          # Population
+    "PA.NUS.FCRF",          # Official exchange rate, local currency per US$
 )
+
+COUNTRY_CURRENCIES = {
+    "USA": ("USD", "US dollar"), "CAN": ("CAD", "Canadian dollar"),
+    "BRA": ("BRL", "Brazilian real"), "MEX": ("MXN", "Mexican peso"),
+    "DEU": ("EUR", "Euro"), "GBR": ("GBP", "Pound sterling"),
+    "FRA": ("EUR", "Euro"), "CHE": ("CHF", "Swiss franc"),
+    "ESP": ("EUR", "Euro"), "ITA": ("EUR", "Euro"),
+    "NLD": ("EUR", "Euro"), "BEL": ("EUR", "Euro"),
+    "SWE": ("SEK", "Swedish krona"), "DNK": ("DKK", "Danish krone"),
+    "FIN": ("EUR", "Euro"), "AUT": ("EUR", "Euro"),
+    "PRT": ("EUR", "Euro"), "GRC": ("EUR", "Euro"),
+    "TUR": ("TRY", "Turkish lira"), "ISR": ("ILS", "Israeli new shekel"),
+    "ZAF": ("ZAR", "South African rand"), "JPN": ("JPY", "Japanese yen"),
+    "CHN": ("CNY", "Chinese yuan"), "HKG": ("HKD", "Hong Kong dollar"),
+    "IND": ("INR", "Indian rupee"), "KOR": ("KRW", "South Korean won"),
+    "TWN": ("TWD", "New Taiwan dollar"), "SGP": ("SGD", "Singapore dollar"),
+    "IDN": ("IDR", "Indonesian rupiah"), "MYS": ("MYR", "Malaysian ringgit"),
+    "AUS": ("AUD", "Australian dollar"), "NZL": ("NZD", "New Zealand dollar"),
+}
 
 REGION_NAMES = {
     "world": "All markets", "apac": "APAC", "emea": "EMEA",
@@ -68,17 +89,42 @@ REGION_NAMES = {
 }
 
 
-def _world_bank_rows(indicator, country_codes):
-    """Fetch recent annual World Bank observations for a set of countries."""
-    codes = ";".join(country_codes)
-    url = ("https://api.worldbank.org/v2/country/" + codes + "/indicator/" +
-           indicator + "?format=json&per_page=2000&mrv=6")
-    req = Request(url, headers={"User-Agent": "MarketReturnsDashboard/1.0"})
-    with urlopen(req, timeout=12) as response:
-        body = json.loads(response.read().decode("utf-8"))
-    if not isinstance(body, list) or len(body) < 2:
-        return []
-    return [row for row in (body[1] or []) if row.get("value") is not None]
+def _world_bank_data():
+    """Fetch and briefly cache latest non-empty indicators for tracked countries."""
+    cached = _world_bank_cache.get("tracked-countries")
+    if cached and cached[0] > monotonic():
+        return cached[1]
+
+    codes = [item[0] for item in COUNTRY_BENCHMARKS]
+    chunks = [codes[start:start + 8] for start in range(0, len(codes), 8)]
+
+    def fetch_chunk(country_codes):
+        country_path = ";".join(country_codes)
+        indicator_path = ";".join(WB_INDICATORS)
+        url = ("https://api.worldbank.org/v2/country/" + country_path +
+               "/indicator/" + indicator_path +
+               "?source=2&format=json&per_page=1000&mrnev=1")
+        req = Request(url, headers={"User-Agent": "MarketReturnsDashboard/1.0"})
+        try:
+            with urlopen(req, timeout=20) as response:
+                body = json.loads(response.read().decode("utf-8"))
+            if (not isinstance(body, list) or len(body) < 2 or
+                    not isinstance(body[1], list)):
+                return []
+            return [row for row in body[1] if row.get("value") is not None]
+        except Exception:
+            return []
+
+    results = {indicator: [] for indicator in WB_INDICATORS}
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for rows in pool.map(fetch_chunk, chunks):
+            for row in rows:
+                indicator = (row.get("indicator") or {}).get("id")
+                if indicator in results:
+                    results[indicator].append(row)
+    if any(results.values()):
+        _world_bank_cache["tracked-countries"] = (monotonic() + 86400, results)
+    return results
 
 
 def _month_ends(today):
@@ -148,42 +194,34 @@ def _country_month_returns(region):
 def _economic_summary(region):
     countries = [item for item in COUNTRY_BENCHMARKS
                  if region == "world" or item[2] == region]
-    codes = [item[0] for item in countries]
-    if not codes:
+    if not countries:
         return {"available": False, "message": "Economic data is not applicable to crypto."}
     names = {item[0]: item[1] for item in countries}
     observations = {}
-    def get_indicator(indicator):
-        try:
-            return indicator, _world_bank_rows(indicator, codes), None
-        except Exception as exc:
-            return indicator, [], str(exc)
-    with ThreadPoolExecutor(max_workers=len(WB_INDICATORS)) as pool:
-        fetched = list(pool.map(get_indicator, WB_INDICATORS))
-    for indicator, rows, error in fetched:
-        try:
-            if error:
-                raise RuntimeError(error)
-            by_country = {}
-            for row in rows:
-                iso = row.get("countryiso3code")
-                if iso not in names:
-                    continue
-                year = row.get("date")
-                value = row.get("value")
-                if year and value is not None:
-                    current = by_country.get(iso)
-                    if current is None or int(year) > int(current[0]):
-                        by_country[iso] = (year, float(value))
-            observations[indicator] = by_country
-        except Exception as exc:
-            observations[indicator] = {}
+    try:
+        fetched = _world_bank_data()
+    except Exception:
+        fetched = {}
+    for indicator in WB_INDICATORS:
+        by_country = {}
+        for row in fetched.get(indicator, []):
+            iso = row.get("countryiso3code")
+            if iso not in names:
+                continue
+            year = row.get("date")
+            value = row.get("value")
+            if year and value is not None:
+                current = by_country.get(iso)
+                if current is None or int(year) > int(current[0]):
+                    by_country[iso] = (year, float(value))
+        observations[indicator] = by_country
 
     gdp_rows = observations.get("NY.GDP.MKTP.CD", {})
     growth_rows = observations.get("NY.GDP.MKTP.KD.ZG", {})
     pc_rows = observations.get("NY.GDP.PCAP.CD", {})
     inflation_rows = observations.get("FP.CPI.TOTL.ZG", {})
     population_rows = observations.get("SP.POP.TOTL", {})
+    exchange_rows = observations.get("PA.NUS.FCRF", {})
     gdp_sum = sum(value for _year, value in gdp_rows.values())
     population_sum = sum(population_rows[code][1] for code in gdp_rows
                          if code in population_rows)
@@ -195,21 +233,44 @@ def _economic_summary(region):
         if any(code in gdp_rows and gdp_rows[code][1] > 0 for code in rows)
         else None
     )
-    year_values = [int(year) for rows in (gdp_rows, growth_rows, pc_rows, inflation_rows)
+    year_values = [int(year) for rows in (gdp_rows, growth_rows, pc_rows, inflation_rows, exchange_rows)
                    for year, _value in rows.values()]
+    country_rows = []
+    for code, country in names.items():
+        gdp = gdp_rows.get(code)
+        growth = growth_rows.get(code)
+        per_capita = pc_rows.get(code)
+        inflation = inflation_rows.get(code)
+        exchange = exchange_rows.get(code)
+        currency_code, currency_name = COUNTRY_CURRENCIES.get(code, ("—", "Unavailable"))
+        country_rows.append({
+            "code": code, "country": country,
+            "currency_code": currency_code, "currency_name": currency_name,
+            "gdp_usd": round(gdp[1]) if gdp else None,
+            "gdp_year": int(gdp[0]) if gdp else None,
+            "gdp_growth_pct": round(growth[1], 2) if growth else None,
+            "gdp_per_capita_usd": round(per_capita[1]) if per_capita else None,
+            "inflation_pct": round(inflation[1], 2) if inflation else None,
+            "usd_exchange_rate": round(exchange[1], 4) if exchange else (1.0 if currency_code == "USD" else None),
+            "exchange_year": int(exchange[0]) if exchange else (int(gdp[0]) if currency_code == "USD" and gdp else None),
+        })
+    country_rows.sort(key=lambda item: item["gdp_usd"] or 0, reverse=True)
+    growth_value = weighted(growth_rows)
+    inflation_value = weighted(inflation_rows)
     summary = {
         "available": True,
         "gdp_usd": round(gdp_sum) if gdp_rows else None,
-        "gdp_growth_pct": round(weighted(growth_rows), 2) if growth_rows else None,
+        "gdp_growth_pct": round(growth_value, 2) if growth_value is not None else None,
         "gdp_per_capita_usd": round(gdp_sum / population_sum)
             if gdp_sum and population_sum else None,
-        "inflation_pct": round(weighted(inflation_rows), 2) if inflation_rows else None,
+        "inflation_pct": round(inflation_value, 2) if inflation_value is not None else None,
         "year_from": min(year_values) if year_values else None,
         "year_to": max(year_values) if year_values else None,
         "coverage": {"markets": len(countries), "gdp": len(gdp_rows),
                      "growth": len(growth_rows), "per_capita": len(gdp_rows.keys() & population_rows.keys()),
-                     "inflation": len(inflation_rows)},
+                     "inflation": len(inflation_rows), "exchange_rate": len(exchange_rows)},
         "source": "World Bank World Development Indicators",
+        "countries": country_rows,
     }
     if not any((summary["gdp_usd"], summary["gdp_growth_pct"],
                 summary["gdp_per_capita_usd"], summary["inflation_pct"])):
@@ -235,7 +296,8 @@ def economy():
     leaderboard = _country_month_returns(region)
     body = {"region": region, "economy": economy_data,
             "leaderboard": {"available": True, **leaderboard}}
-    _economy_cache[key] = (monotonic() + 86400, body)
+    if economy_data.get("available"):
+        _economy_cache[key] = (monotonic() + 86400, body)
     return jsonify(body)
 
 

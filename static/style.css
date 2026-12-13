@@ -175,6 +175,19 @@ select:focus, input:focus { border-color: var(--blue); box-shadow: 0 0 0 2px #16
 .economy-card strong { font: 600 clamp(15px, 1.7vw, 21px) var(--mono); overflow-wrap: anywhere; }
 .economy-card small { color: var(--muted); font: 9px var(--mono); line-height: 1.4; }
 .economy-note { margin: 8px 1px 14px; color: var(--muted); font: 10px/1.55 var(--mono); }
+.country-data-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 16px 0 9px; }
+.country-data-heading h3 { margin: 0; font: 600 16px var(--serif); }
+.country-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+.country-card { min-width: 0; padding: 12px; border: 1px solid var(--rule); background: var(--panel); }
+.country-card-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.country-card-heading strong { font: 600 13px var(--serif); }
+.country-card-heading span { color: var(--muted); font: 9px var(--mono); }
+.country-currency { margin: 4px 0 10px; color: var(--blue); font: 10px var(--mono); }
+.country-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
+.country-fact { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.country-fact:last-child { grid-column: 1 / -1; }
+.country-fact span { color: var(--muted); font: 9px var(--mono); }
+.country-fact strong { overflow-wrap: anywhere; font: 600 11px var(--mono); }
 .leaderboards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .leader-card { min-width: 0; border: 1px solid var(--rule); background: var(--panel); }
 .leader-card h3 { display: flex; justify-content: space-between; gap: 8px; margin: 0; padding: 12px 14px; border-bottom: 1px solid var(--rule); font: 600 15px var(--serif); }
@@ -286,6 +299,7 @@ footer {
   .economy-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .economy-card:nth-child(4) { border-left: 0; border-top: 1px solid var(--rule); }
   .economy-card:nth-child(5) { border-top: 1px solid var(--rule); }
+  .country-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 560px) {
   .shell { padding: 0 14px; }
@@ -300,6 +314,7 @@ footer {
   .section-heading { align-items: flex-start; flex-direction: column; }
   .section-note { text-align: left; }
   .economy-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .country-grid { grid-template-columns: 1fr; }
   .economy-card { min-height: 94px; padding: 11px 10px; }
   .economy-card + .economy-card { border-left: 0; }
   .economy-card:nth-child(even) { border-left: 1px solid var(--rule); }
