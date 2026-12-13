@@ -1,6 +1,7 @@
 const hues = {NAMER:210,LATAM:24,APAC:151,EMEA:92,Crypto:286};
 const $ = id => document.getElementById(id);
 let payload=null, charts=[], chartForMarket=new Map(), hiddenMarkets=new Set();
+let economyPayload=null;
 
 function palette(){return document.documentElement.dataset.theme==="dark"
   ?{paper:"#171819",panel:"#1d1f21",ink:"#eeeae2",soft:"#d0cbc1",muted:"#aaa69d",grid:"#3d3e3e",blue:"#9bb4ff",series:[73,63,80,55,68,84,59,77,49]}
@@ -113,11 +114,79 @@ function summary(){
   const misses=[...payload.failed.map(x=>`${x.name}: ${x.reason}`),...payload.fx_failed.map(x=>`${x.currency} FX: ${x.reason}`)];
   $("failureNote").textContent=misses.length?`Unavailable (${misses.length}): ${misses.slice(0,8).join(" · ")}${misses.length>8?" …":""}`:"All requested market histories loaded.";
 }
+function money(value){
+  if(value==null||!Number.isFinite(value))return "—";
+  const abs=Math.abs(value);
+  if(abs>=1e12)return `$${(value/1e12).toFixed(2)}T`;
+  if(abs>=1e9)return `$${(value/1e9).toFixed(1)}B`;
+  if(abs>=1e6)return `$${(value/1e6).toFixed(1)}M`;
+  return `$${Math.round(value).toLocaleString()}`;
+}
+function percent(value){return value==null||!Number.isFinite(value)?"—":`${value>=0?"+":""}${value.toFixed(2)}%`;}
+function renderEconomy(body){
+  economyPayload=body;
+  const e=body.economy, board=body.leaderboard, cards=$("economyCards");
+  if(!e?.available){
+    cards.innerHTML=`<div class="empty">${e?.message||"Regional indicators are temporarily unavailable."}</div>`;
+    $("economyPeriod").textContent="Annual indicators";
+    $("economyNote").textContent="";
+  }else{
+    const values=[
+      ["GDP",money(e.gdp_usd),"Current US dollars"],
+      ["GDP growth",percent(e.gdp_growth_pct),"GDP weighted · annual"],
+      ["GDP per capita",money(e.gdp_per_capita_usd),"Current US dollars"],
+      ["Inflation",percent(e.inflation_pct),"GDP weighted · annual"],
+      ["Regional MoM return",board?.available?percent(board.average_return):"—","Equal weight · USD"],
+    ];
+    cards.replaceChildren(...values.map(([label,value,detail])=>{
+      const card=document.createElement("div");card.className="economy-card";
+      const k=document.createElement("span");k.className="metric-label";k.textContent=label.toUpperCase();
+      const v=document.createElement("strong");v.textContent=value;
+      const d=document.createElement("small");d.textContent=detail;
+      card.append(k,v,d);return card;
+    }));
+    const years=e.year_from&&e.year_to?(e.year_from===e.year_to?e.year_to:`${e.year_from}–${e.year_to}`):"latest available years";
+    $("economyPeriod").textContent=`Annual indicators · ${years}`;
+    const c=e.coverage||{};
+    $("economyNote").textContent=`World Bank annual data · coverage among ${c.markets||0} tracked countries: GDP ${c.gdp||0}, growth ${c.growth||0}, per capita ${c.per_capita||0}, inflation ${c.inflation||0}. Per capita is regional GDP divided by regional population.`;
+  }
+  if(!board?.available){
+    $("leaderMonthTop").textContent="";$("leaderMonthBottom").textContent="";
+    ["topCountries","bottomCountries"].forEach(id=>$(id).innerHTML=`<div class="empty">${board?.message||"Monthly country returns are unavailable."}</div>`);
+    return;
+  }
+  const suffix=`· ${board.month}`;
+  $("leaderMonthTop").textContent=suffix;$("leaderMonthBottom").textContent=suffix;
+  for(const [id,items] of [["topCountries",board.top],["bottomCountries",board.bottom]]){
+    const list=$(id);list.replaceChildren();
+    if(!items?.length){list.innerHTML='<div class="empty">No country returns available for this month.</div>';continue;}
+    items.forEach((item,index)=>{
+      const row=document.createElement("div");row.className="leader-row";
+      const rank=document.createElement("span");rank.className="leader-rank";rank.textContent=String(index+1).padStart(2,"0");
+      const info=document.createElement("div");info.className="leader-info";
+      const country=document.createElement("strong");country.textContent=item.country;
+      const market=document.createElement("small");market.textContent=item.market;
+      info.append(country,market);
+      const result=document.createElement("b");result.className=item.return>=0?"positive":"negative";result.textContent=percent(item.return);
+      row.append(rank,info,result);list.append(row);
+    });
+  }
+  const covered=board.available, configured=board.configured;
+  $("economyNote").textContent+=` Monthly index coverage: ${covered} of ${configured} tracked countries. Country returns compare the previous two month ends in USD.`;
+}
 async function load(forceRefresh=false){
-  const status=$("status");status.className="status";status.textContent="Loading market data…";$("refresh").disabled=true;$("snapshot").disabled=true;
-  try{const query=params();if(forceRefresh)query.set("refresh","1");const res=await fetch(`/api/returns?${query}`),body=await res.json();if(!res.ok)throw Error(body.error||"Data request failed.");if(!body.markets.length)throw Error("No market histories were available.");payload=body;summary();draw();status.textContent=`Loaded ${body.markets.length} of ${body.requested} markets.`;}
+  const status=$("status"),refresh=$("refresh");
+  status.className="status";status.textContent=forceRefresh?"Refreshing market data…":"Loading market data…";
+  refresh.disabled=true;refresh.classList.add("is-loading");refresh.setAttribute("aria-busy","true");
+  $("refreshLabel").textContent=forceRefresh?"Refreshing…":"Loading…";
+  $("snapshot").disabled=true;
+  try{const query=params();if(forceRefresh)query.set("refresh","1");const region=$("region").value;const [marketResult,economyResult]=await Promise.allSettled([fetch(`/api/returns?${query}`).then(async r=>{const b=await r.json();if(!r.ok)throw Error(b.error||"Data request failed.");return b;}),fetch(`/api/economy?region=${encodeURIComponent(region)}${forceRefresh?"&refresh=1":""}`).then(async r=>{const b=await r.json();if(!r.ok)throw Error(b.error||"Economy request failed.");return b;})]);
+    if(marketResult.status==="rejected")throw marketResult.reason;
+    const body=marketResult.value;if(!body.markets.length)throw Error("No market histories were available.");payload=body;summary();draw();
+    if(economyResult.status==="fulfilled")renderEconomy(economyResult.value);else renderEconomy({economy:{available:false,message:"Regional indicators are temporarily unavailable."},leaderboard:{available:false,message:"Monthly country returns are temporarily unavailable."}});
+    status.textContent=`Loaded ${body.markets.length} of ${body.requested} markets.`;}
   catch(e){status.className="status error";status.textContent=e.message;}
-  finally{$("refresh").disabled=false;}
+  finally{refresh.disabled=false;refresh.classList.remove("is-loading");refresh.setAttribute("aria-busy","false");$("refreshLabel").textContent="Refresh data";}
 }
 function snapshot(){
   if(!charts.length)return;

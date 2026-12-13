@@ -46,12 +46,22 @@
           <label>START<input id="startDate" type="date"></label>
           <label>END<input id="endDate" type="date"></label>
         </div>
-        <button id="refresh" class="refresh-button">Refresh data</button>
+        <button id="refresh" class="refresh-button" type="button" aria-busy="false"><span class="refresh-spinner" aria-hidden="true"></span><span id="refreshLabel">Refresh data</span></button>
       </section>
 
       <section class="summary-row" id="summary" aria-live="polite">
         <div><span class="metric-label">PERIOD</span><strong id="periodLabel">—</strong></div>
         <div><span class="metric-label">MARKETS LOADED</span><strong id="marketCount">—</strong></div>
+      </section>
+
+      <section class="economy-section" aria-labelledby="economyTitle">
+        <div class="section-heading"><div><div class="eyebrow">REGIONAL SNAPSHOT</div><h2 id="economyTitle">Regional economy</h2></div><span id="economyPeriod" class="section-note">Annual indicators · —</span></div>
+        <div id="economyCards" class="economy-cards"><div class="empty">Loading regional indicators…</div></div>
+        <p id="economyNote" class="economy-note"></p>
+        <div class="leaderboards" id="leaderboards">
+          <section class="leader-card"><h3>Top countries <span id="leaderMonthTop">—</span></h3><div id="topCountries" class="leader-list"><div class="empty">Loading monthly returns…</div></div></section>
+          <section class="leader-card"><h3>Bottom countries <span id="leaderMonthBottom">—</span></h3><div id="bottomCountries" class="leader-list"><div class="empty">Loading monthly returns…</div></div></section>
+        </div>
       </section>
 
       <section class="chart-card">
@@ -69,9 +79,9 @@
       </section>
 
       <div id="status" class="status" role="status"></div>
-      <details class="data-notes"><summary>About the data</summary><p>Prices and exchange rates are fetched from Yahoo Finance when you update the chart. Returns are price returns and include currency movements from conversion to USD. Index histories may have different holiday calendars. Data availability and accuracy depend on Yahoo Finance.</p><p id="failureNote"></p></details>
+      <details class="data-notes"><summary>About the data</summary><p>Prices and exchange rates are fetched from Yahoo Finance when you update the chart. Returns are price returns and include currency movements from conversion to USD. Index histories may have different holiday calendars.</p><p>Regional GDP, GDP growth, GDP per capita, and inflation use the latest available annual observations from World Bank World Development Indicators. Regional growth and inflation are GDP weighted; GDP per capita is regional GDP divided by regional population. Coverage and data years are shown above.</p><p>Country leaders compare one tracked national equity index per country over the previous completed calendar month, converted to USD. The lists show up to five countries, depending on available coverage.</p><p id="failureNote"></p></details>
     </main>
-    <footer><span>Source: Yahoo Finance. Market data may be delayed.</span></footer>
+    <footer><span>Sources: Yahoo Finance · World Bank World Development Indicators. Market data may be delayed.</span></footer>
   </div>
   <script src="/static/app.js"></script>
 </body>
