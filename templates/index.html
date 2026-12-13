@@ -62,7 +62,7 @@
           <section class="leader-card"><h3>Top countries <span id="leaderMonthTop">—</span></h3><div id="topCountries" class="leader-list"><div class="empty">Loading monthly returns…</div></div></section>
           <section class="leader-card"><h3>Bottom countries <span id="leaderMonthBottom">—</span></h3><div id="bottomCountries" class="leader-list"><div class="empty">Loading monthly returns…</div></div></section>
         </div>
-        <div class="country-data-heading"><h3>Country GDP &amp; currency</h3><span id="countryCount" class="section-note">—</span></div>
+        <div class="country-data-heading"><div><h3>Country economy &amp; trade</h3><span id="countryCount" class="section-note">—</span></div><label class="country-sort-label">SORT BY<select id="countrySort"><option value="exports">Largest exports</option><option value="export_growth">Fastest export growth</option><option value="imports">Largest imports</option><option value="import_growth">Fastest import growth</option><option value="trade_surplus">Largest trade surplus</option><option value="trade_deficit">Largest trade deficit</option><option value="gdp">Largest GDP</option></select></label></div>
         <div id="countryData" class="country-grid"><div class="empty">Loading country data…</div></div>
       </section>
 
@@ -81,7 +81,7 @@
       </section>
 
       <div id="status" class="status" role="status"></div>
-      <details class="data-notes"><summary>About the data</summary><p>Prices and exchange rates are fetched from Yahoo Finance when you update the chart. Returns are price returns and include currency movements from conversion to USD. Index histories may have different holiday calendars.</p><p>Regional and country GDP, GDP growth, GDP per capita, inflation, and official exchange rates use the latest available annual observations from World Bank World Development Indicators. Exchange rates are shown as local currency units per US dollar. Regional growth and inflation are GDP weighted; GDP per capita is regional GDP divided by regional population. Coverage and data years are shown above.</p><p>Country leaders compare one tracked national equity index per country over the previous completed calendar month, converted to USD. The lists show up to five countries, depending on available coverage.</p><p id="failureNote"></p></details>
+      <details class="data-notes"><summary>About the data</summary><p>Prices and exchange rates are fetched from Yahoo Finance when you update the chart. Returns are price returns and include currency movements from conversion to USD. Index histories may have different holiday calendars.</p><p>Regional and country GDP, GDP growth, GDP per capita, inflation, official exchange rates, and trade indicators use the latest available annual observations from World Bank World Development Indicators. Exports and imports are current US dollars; trade growth is real annual growth at constant prices. Trade balance is shown only when export and import years match. Exchange rates are annual local currency units per US dollar.</p><p>Regional growth and inflation are GDP weighted; GDP per capita is regional GDP divided by regional population. Coverage and data years are shown above. Country leaders compare one tracked national equity index per country over the previous completed calendar month, converted to USD.</p><p id="failureNote"></p></details>
     </main>
     <footer><span>Sources: Yahoo Finance · World Bank World Development Indicators. Market data may be delayed.</span></footer>
   </div>

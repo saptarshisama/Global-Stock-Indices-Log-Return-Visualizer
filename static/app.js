@@ -126,10 +126,21 @@ function percent(value){return value==null||!Number.isFinite(value)?"—":`${val
 function renderCountryData(e){
   const rows=e?.countries||[],grid=$("countryData");
   const withGdp=rows.filter(row=>row.gdp_usd!=null).length;
-  const withExchange=rows.filter(row=>row.usd_exchange_rate!=null).length;
-  $("countryCount").textContent=rows.length?`${withGdp} / ${rows.length} GDP · ${withExchange} currency rates`:"No country data for this selection";
+  const withExports=rows.filter(row=>row.exports_usd!=null).length;
+  const withImports=rows.filter(row=>row.imports_usd!=null).length;
+  $("countryCount").textContent=rows.length?`${rows.length} tracked · GDP ${withGdp} · exports ${withExports} · imports ${withImports}`:"No country data for this selection";
   if(!rows.length){grid.innerHTML='<div class="empty">Country GDP and currency details are not available for this selection.</div>';return;}
-  grid.replaceChildren(...rows.map(row=>{
+  const sortKeys={exports:"exports_usd",export_growth:"export_growth_pct",imports:"imports_usd",
+    import_growth:"import_growth_pct",trade_surplus:"trade_balance_usd",trade_deficit:"trade_balance_usd",gdp:"gdp_usd"};
+  const key=sortKeys[$("countrySort")?.value]||"exports_usd";
+  const direction=$("countrySort")?.value==="trade_deficit"?1:-1;
+  const sorted=[...rows].sort((a,b)=>{
+    const av=a[key],bv=b[key];
+    if(av==null&&bv==null)return a.country.localeCompare(b.country);
+    if(av==null)return 1;if(bv==null)return -1;
+    return (av-bv)*direction;
+  });
+  grid.replaceChildren(...sorted.map(row=>{
     const card=document.createElement("article");card.className="country-card";
     const heading=document.createElement("div");heading.className="country-card-heading";
     const name=document.createElement("strong");name.textContent=row.country;
@@ -137,20 +148,35 @@ function renderCountryData(e){
     heading.append(name,code);
     const currency=document.createElement("div");currency.className="country-currency";
     currency.textContent=`${row.currency_name} · ${row.currency_code}`;
-    const metrics=document.createElement("div");metrics.className="country-metrics";
     const rateYear=row.exchange_year?` · ${row.exchange_year}`:"";
     const exchange=row.usd_exchange_rate==null?"—":`1 USD ≈ ${Number(row.usd_exchange_rate).toLocaleString(undefined,{maximumFractionDigits:4})} ${row.currency_code}${rateYear}`;
     const gdpYear=row.gdp_year?` · ${row.gdp_year}`:"";
-    const facts=[["GDP",row.gdp_usd==null?"—":`${money(row.gdp_usd)}${gdpYear}`],
-      ["GDP growth",percent(row.gdp_growth_pct)],["GDP per capita",money(row.gdp_per_capita_usd)],
-      ["Inflation",percent(row.inflation_pct)],["Official exchange rate",exchange]];
-    facts.forEach(([label,value])=>{
-      const fact=document.createElement("div");fact.className="country-fact";
-      const key=document.createElement("span");key.textContent=label;
-      const val=document.createElement("strong");val.textContent=value;
-      fact.append(key,val);metrics.append(fact);
-    });
-    card.append(heading,currency,metrics);return card;
+    const balance=row.trade_balance_usd==null?"—":`${row.trade_balance_usd>=0?"Surplus":"Deficit"} ${money(Math.abs(row.trade_balance_usd))} · ${row.trade_year}`;
+    const openness=row.trade_to_gdp_pct==null?"—":`${row.trade_to_gdp_pct.toFixed(1)}% · ${row.trade_to_gdp_year}`;
+    const factGroup=(title,facts)=>{
+      const group=document.createElement("div");group.className="country-fact-group";
+      const label=document.createElement("h4");label.textContent=title;group.append(label);
+      const metrics=document.createElement("div");metrics.className="country-metrics";
+      facts.forEach(([name,value])=>{
+        const fact=document.createElement("div");fact.className="country-fact";
+        const keyLabel=document.createElement("span");keyLabel.textContent=name;
+        const val=document.createElement("strong");val.textContent=value;
+        fact.append(keyLabel,val);metrics.append(fact);
+      });
+      group.append(metrics);return group;
+    };
+    card.append(heading,currency,
+      factGroup("Economy",[["GDP",row.gdp_usd==null?"—":`${money(row.gdp_usd)}${gdpYear}`],
+        ["GDP growth",percent(row.gdp_growth_pct)],["GDP per capita",money(row.gdp_per_capita_usd)],
+        ["Inflation",percent(row.inflation_pct)],["Official exchange rate",exchange]]),
+      factGroup("Trade",[
+        ["Exports",row.exports_usd==null?"—":`${money(row.exports_usd)} · ${row.exports_year}`],
+        ["Export real growth",row.export_growth_pct==null?"—":`${percent(row.export_growth_pct)} · ${row.export_growth_year}`],
+        ["Imports",row.imports_usd==null?"—":`${money(row.imports_usd)} · ${row.imports_year}`],
+        ["Import real growth",row.import_growth_pct==null?"—":`${percent(row.import_growth_pct)} · ${row.import_growth_year}`],
+        ["Trade balance",balance],["Trade / GDP",openness],
+      ]));
+    return card;
   }));
 }
 function renderEconomy(body){
@@ -181,7 +207,7 @@ function renderEconomy(body){
     const years=e.year_from&&e.year_to?(e.year_from===e.year_to?e.year_to:`${e.year_from}–${e.year_to}`):"latest available years";
     $("economyPeriod").textContent=`Annual indicators · ${years}`;
     const c=e.coverage||{};
-    $("economyNote").textContent=`World Bank annual data · coverage among ${c.markets||0} tracked countries: GDP ${c.gdp||0}, growth ${c.growth||0}, per capita ${c.per_capita||0}, inflation ${c.inflation||0}, exchange rate ${c.exchange_rate||0}. Per capita is regional GDP divided by regional population.`;
+    $("economyNote").textContent=`World Bank annual data · coverage among ${c.markets||0} tracked countries: GDP ${c.gdp||0}, export value ${c.exports||0}, import value ${c.imports||0}, trade growth ${c.export_growth||0}/${c.import_growth||0}. Growth is real year-over-year; values show each country’s data year. Trade balance uses matching export/import years.`;
   }
   if(!board?.available){
     $("leaderMonthTop").textContent="";$("leaderMonthBottom").textContent="";
@@ -254,6 +280,7 @@ $("period").addEventListener("change",()=>$("customDates").hidden=$("period").va
 $("refresh").addEventListener("click",()=>load(true));$("chartType").addEventListener("change",()=>payload&&draw());
 $("marketSearch").addEventListener("input",()=>payload&&renderKey());$("snapshot").addEventListener("click",snapshot);
 $("region").addEventListener("change",()=>{hiddenMarkets.clear();load();});
+$("countrySort").addEventListener("change",()=>economyPayload&&renderCountryData(economyPayload.economy));
 function setTheme(theme){
   const dark=theme==="dark";
   document.documentElement.dataset.theme=dark?"dark":"light";

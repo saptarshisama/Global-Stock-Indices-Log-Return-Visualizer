@@ -62,6 +62,11 @@ WB_INDICATORS = (
     "FP.CPI.TOTL.ZG",       # Inflation, consumer prices, annual %
     "SP.POP.TOTL",          # Population
     "PA.NUS.FCRF",          # Official exchange rate, local currency per US$
+    "NE.EXP.GNFS.CD",       # Exports of goods and services, current US$
+    "NE.IMP.GNFS.CD",       # Imports of goods and services, current US$
+    "NE.EXP.GNFS.KD.ZG",    # Export growth, annual % (constant prices)
+    "NE.IMP.GNFS.KD.ZG",    # Import growth, annual % (constant prices)
+    "NE.TRD.GNFS.ZS",       # Trade (% of GDP)
 )
 
 COUNTRY_CURRENCIES = {
@@ -222,6 +227,11 @@ def _economic_summary(region):
     inflation_rows = observations.get("FP.CPI.TOTL.ZG", {})
     population_rows = observations.get("SP.POP.TOTL", {})
     exchange_rows = observations.get("PA.NUS.FCRF", {})
+    exports_rows = observations.get("NE.EXP.GNFS.CD", {})
+    imports_rows = observations.get("NE.IMP.GNFS.CD", {})
+    export_growth_rows = observations.get("NE.EXP.GNFS.KD.ZG", {})
+    import_growth_rows = observations.get("NE.IMP.GNFS.KD.ZG", {})
+    trade_gdp_rows = observations.get("NE.TRD.GNFS.ZS", {})
     gdp_sum = sum(value for _year, value in gdp_rows.values())
     population_sum = sum(population_rows[code][1] for code in gdp_rows
                          if code in population_rows)
@@ -233,7 +243,9 @@ def _economic_summary(region):
         if any(code in gdp_rows and gdp_rows[code][1] > 0 for code in rows)
         else None
     )
-    year_values = [int(year) for rows in (gdp_rows, growth_rows, pc_rows, inflation_rows, exchange_rows)
+    year_values = [int(year) for rows in (gdp_rows, growth_rows, pc_rows, inflation_rows,
+                                          exchange_rows, exports_rows, imports_rows,
+                                          export_growth_rows, import_growth_rows, trade_gdp_rows)
                    for year, _value in rows.values()]
     country_rows = []
     for code, country in names.items():
@@ -242,7 +254,17 @@ def _economic_summary(region):
         per_capita = pc_rows.get(code)
         inflation = inflation_rows.get(code)
         exchange = exchange_rows.get(code)
+        exports = exports_rows.get(code)
+        imports = imports_rows.get(code)
+        export_growth = export_growth_rows.get(code)
+        import_growth = import_growth_rows.get(code)
+        trade_gdp = trade_gdp_rows.get(code)
         currency_code, currency_name = COUNTRY_CURRENCIES.get(code, ("—", "Unavailable"))
+        trade_year = (int(exports[0]) if exports and imports and
+                      exports[0] == imports[0] else None)
+        trade_balance = exports[1] - imports[1] if trade_year else None
+        balance_gdp = (trade_balance / gdp[1] * 100
+                       if trade_year and gdp and int(gdp[0]) == trade_year and gdp[1] else None)
         country_rows.append({
             "code": code, "country": country,
             "currency_code": currency_code, "currency_name": currency_name,
@@ -253,6 +275,19 @@ def _economic_summary(region):
             "inflation_pct": round(inflation[1], 2) if inflation else None,
             "usd_exchange_rate": round(exchange[1], 4) if exchange else (1.0 if currency_code == "USD" else None),
             "exchange_year": int(exchange[0]) if exchange else (int(gdp[0]) if currency_code == "USD" and gdp else None),
+            "exports_usd": round(exports[1]) if exports else None,
+            "exports_year": int(exports[0]) if exports else None,
+            "export_growth_pct": round(export_growth[1], 2) if export_growth else None,
+            "export_growth_year": int(export_growth[0]) if export_growth else None,
+            "imports_usd": round(imports[1]) if imports else None,
+            "imports_year": int(imports[0]) if imports else None,
+            "import_growth_pct": round(import_growth[1], 2) if import_growth else None,
+            "import_growth_year": int(import_growth[0]) if import_growth else None,
+            "trade_balance_usd": round(trade_balance) if trade_balance is not None else None,
+            "trade_year": trade_year,
+            "trade_balance_gdp_pct": round(balance_gdp, 2) if balance_gdp is not None else None,
+            "trade_to_gdp_pct": round(trade_gdp[1], 2) if trade_gdp else None,
+            "trade_to_gdp_year": int(trade_gdp[0]) if trade_gdp else None,
         })
     country_rows.sort(key=lambda item: item["gdp_usd"] or 0, reverse=True)
     growth_value = weighted(growth_rows)
@@ -268,7 +303,10 @@ def _economic_summary(region):
         "year_to": max(year_values) if year_values else None,
         "coverage": {"markets": len(countries), "gdp": len(gdp_rows),
                      "growth": len(growth_rows), "per_capita": len(gdp_rows.keys() & population_rows.keys()),
-                     "inflation": len(inflation_rows), "exchange_rate": len(exchange_rows)},
+                     "inflation": len(inflation_rows), "exchange_rate": len(exchange_rows),
+                     "exports": len(exports_rows), "imports": len(imports_rows),
+                     "export_growth": len(export_growth_rows),
+                     "import_growth": len(import_growth_rows), "trade_to_gdp": len(trade_gdp_rows)},
         "source": "World Bank World Development Indicators",
         "countries": country_rows,
     }
