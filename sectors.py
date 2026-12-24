@@ -8,6 +8,7 @@ from time import monotonic
 
 from flask import Blueprint, jsonify, request
 
+from apac_sectors import NEW_ZEALAND, TAIWAN, new_zealand_report, taiwan_report
 from index_comparison import _close_series
 
 sectors_bp = Blueprint("sectors", __name__)
@@ -101,6 +102,13 @@ LATER_WEIGHTS = {
     ),
 }
 
+OFFICIAL_REPORTS = {TAIWAN: taiwan_report, NEW_ZEALAND: new_zealand_report}
+SECTOR_COVERAGE = {
+    **dict.fromkeys(BENCHMARKS, "Sector drivers"),
+    TAIWAN: "Sector drivers",
+    NEW_ZEALAND: "Sector returns",
+}
+
 _cache = OrderedDict()
 _cache_lock = Lock()
 _pool = ThreadPoolExecutor(max_workers=6)
@@ -152,7 +160,7 @@ def _sector_data(name, start, end):
 @sectors_bp.get("/api/sectors")
 def sector_drivers():
     name = request.args.get("market", "")
-    if name not in BENCHMARKS:
+    if name not in SECTOR_COVERAGE:
         return jsonify(error="Sector coverage is unavailable for this benchmark."), 404
     try:
         start = date.fromisoformat(request.args["start"])
@@ -167,11 +175,14 @@ def sector_drivers():
         if cached and cached[0] > monotonic():
             _cache.move_to_end(key)
             return jsonify(cached[1])
-    result = _sector_data(name, start, end)
+    official = OFFICIAL_REPORTS.get(name)
+    result = official(start, end) if official else _sector_data(name, start, end)
+    priced = [row["change"] is not None for row in result["rows"] if official or row["proxy"]]
     complete = result["local"] is not None and all(
-        row["change"] is not None for row in result["rows"] if row["proxy"])
+        priced)
     with _cache_lock:
-        _cache[key] = (monotonic() + (900 if complete else 60), result)
+        _cache[key] = (monotonic() + (900 if complete or (name == NEW_ZEALAND and any(priced)) else 60),
+                       result)
         _cache.move_to_end(key)
         if len(_cache) > 64:
             _cache.popitem(last=False)

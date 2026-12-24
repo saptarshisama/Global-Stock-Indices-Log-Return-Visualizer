@@ -40,12 +40,11 @@
   });
   const picker = byId("driverIndex");
   function coverage() {
-    const supported = new Set(window.sectorMarkets);
-    const names = [...picker.options].filter(option => supported.has(option.value)).map(option => option.value);
-    byId("driverCoverage").textContent = names.length
-      ? "Sector coverage includes " + names.join(", ") + ". Contribution estimates depend on the dates and available price histories."
-      : "No sector attribution is available for this selection. Choose All markets to browse coverage.";
+    byId("driverCoverage").textContent = picker.options.length
+      ? "Coverage and estimates vary by index and date. New Zealand shows broader sector returns."
+      : "Sector coverage is unavailable for this selection. Choose All markets to browse coverage.";
   }
+  picker.onchange = () => { byId("driverOpen").textContent = window.sectorLabel(picker.value) || "Inspect sectors"; };
   byId("driverOpen").onclick = () => {
     const market = activePayload?.markets.find(m => m.name === picker.value);
     if (market) window.openSectorDrivers(market, activePayload);
@@ -58,12 +57,12 @@
       ? [body.region === "world" ? "All markets" : body.region.toUpperCase(), body.start + " → " + body.end, "USD"].join(" · ")
       : statusText;
     const previous = picker.value;
-    const equities = (body?.markets || []).filter(m => m.region !== "Crypto");
-    const supported = new Set(window.sectorMarkets);
-    equities.sort((a,b) => Number(supported.has(b.name)) - Number(supported.has(a.name)) || a.name.localeCompare(b.name));
+    const equities = (body?.markets || []).filter(m => window.sectorLabel(m.name));
+    equities.sort((a,b) => a.name.localeCompare(b.name));
     picker.replaceChildren(...equities.map(m => new Option(m.name, m.name)));
     if (equities.some(m => m.name === previous)) picker.value = previous;
     picker.disabled = byId("driverOpen").disabled = !equities.length;
+    picker.onchange();
     if (body) coverage();
     else byId("driverCoverage").textContent = "";
     paint(tabs.find(tab => tab.getAttribute("aria-selected") === "true"));

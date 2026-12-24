@@ -1,0 +1,31 @@
+{
+  "sources": [
+    {
+      "name": "DGBAS national accounts, November 2026 revision",
+      "url": "https://eng.dgbas.gov.tw/News_Content.aspx?n=4438&s=236907"
+    },
+    {
+      "name": "DGBAS national accounts, per-capita table",
+      "url": "https://eng.stat.gov.tw/News_Content.aspx?n=2336&s=236902"
+    },
+    {
+      "name": "Central Bank of Taiwan, annual USD exchange rate",
+      "url": "https://www.cbc.gov.tw/en/cp-480-1879-66035-2.html"
+    },
+    {
+      "name": "Central Bank of Taiwan, 2025 CPI",
+      "url": "https://www.cbc.gov.tw/dl-225830-b29e033854ad4b6eaa4fcc47ae9e63c4.html#page=15"
+    }
+  ],
+  "observations": {
+    "NY.GDP.MKTP.CD": [2025, 924172000000],
+    "NY.GDP.MKTP.KD.ZG": [2025, 8.94],
+    "NY.GDP.PCAP.CD": [2025, 39580],
+    "FP.CPI.TOTL.ZG": [2025, 1.66],
+    "PA.NUS.FCRF": [2025, 31.166],
+    "NE.EXP.GNFS.CD": [2025, 681673000000],
+    "NE.IMP.GNFS.CD": [2025, 503223000000],
+    "NE.EXP.GNFS.KD.ZG": [2025, 31.99],
+    "NE.IMP.GNFS.KD.ZG": [2025, 27.09]
+  }
+}

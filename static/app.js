@@ -164,7 +164,7 @@ function addLineChart(container, markets, title) {
   opts.onClick = (_event, hits, chart) => {
     if (!hits.length) return;
     const dataset = chart.data.datasets[hits[0].datasetIndex];
-    const clicked = markets.find(m => m.name === dataset.label && m.region !== "Crypto");
+    const clicked = markets.find(m => m.name === dataset.label && window.sectorLabel(m.name));
     if (clicked) window.openSectorDrivers(clicked, payload);
   };
   const startTime = Date.parse(payload.start + "T12:00:00Z");
@@ -197,7 +197,9 @@ function addLineChart(container, markets, title) {
     lineViews.set(key, select.value);
     const individual = select.value === "individual";
     const selected = visible.find(m => m.name === select.value);
-    drivers.hidden = !selected || selected.region === "Crypto";
+    const sectorAction = window.sectorLabel(selected?.name);
+    drivers.hidden = !sectorAction;
+    drivers.textContent = sectorAction;
     const distribution = dailyDistribution(visible);
     const latest = distribution.at(-1);
     section.dataset.band = String(!individual && visible.length > 1 && Boolean(latest));
@@ -331,7 +333,7 @@ function rankedChart(container) {
         const {top, bottom, left, right} = chart.chartArea;
         if (event.y < top || event.y > bottom || event.x < left || event.x > right) return;
         const market = visible[chart.scales.y.getValueForPixel(event.y)];
-        if (market && market.region !== "Crypto") window.openSectorDrivers(market, payload);
+        if (market && window.sectorLabel(market.name)) window.openSectorDrivers(market, payload);
       },
       plugins: {legend: {display: false}, tooltip: {enabled: false}},
       scales: {
@@ -415,7 +417,9 @@ function riskChart(container) {
     series.pointBorderWidth = markets.map(m => m.name === riskSelection ? 2 : 1);
     series.pointBorderColor = markets.map(m => m.name === riskSelection ? p.ink : p.panel);
     const selected = markets.find(m => m.name === riskSelection);
-    sectorButton.hidden = !selected || selected.region === "Crypto";
+    const sectorAction = window.sectorLabel(selected?.name);
+    sectorButton.hidden = !sectorAction;
+    sectorButton.textContent = sectorAction;
     caption.textContent = selected
       ? `${selected.name} · ${percent(selected.return)} return · ${selected.volatility.toFixed(2)}% annualised volatility`
       : `${markets.length} markets · Select a point or choose a market to inspect its return and volatility.`;
@@ -483,11 +487,12 @@ function renderKey(){
       const dash = marketDash(market);
       const stroke = !dash.length ? "solid" : dash[0] === 2 ? "dotted" : "dashed";
       swatch.style.cssText = `width:21px;height:0;border-radius:0;border-top:2px ${stroke} ${marketColor(market)}`;
-      const name=document.createElement(market.region === "Crypto" ? "span" : "button");
+      const sectorAction = window.sectorLabel(market.name);
+      const name=document.createElement(sectorAction ? "button" : "span");
       name.className="market-name";name.textContent=market.name;
       if (name.tagName === "BUTTON") {
         name.type = "button";
-        name.setAttribute("aria-label", "Inspect sector drivers for " + market.name);
+        name.setAttribute("aria-label", sectorAction + " for " + market.name);
         name.onclick = () => window.openSectorDrivers(market, payload);
       }
       const ret=document.createElement("span");ret.className=`market-return ${market.return>=0?"positive":"negative"}`;ret.textContent=`${market.return>=0?"+":""}${market.return.toFixed(1)}%`;
@@ -577,11 +582,27 @@ function selectCountry(index, focus = false) {
   const sourceNotes = {
     saved: "Showing saved World Bank observations while the live feed is unavailable.",
     mixed: "Includes saved World Bank observations where the live feed has gaps.",
-    unsupported: "World Bank economic indicators are unavailable for this economy.",
+    official_snapshot: "Annual snapshot from Taiwan’s official statistical releases.",
     unavailable: "No annual observations were available for this economy."
   };
   const sourceNote = sourceNotes[row.indicator_status];
   if (sourceNote) profile.append(countryNode("p", sourceNote, "country-feed"));
+  if (row.sources?.length) {
+    const sources = countryNode("details");
+    sources.append(countryNode("summary", "Official sources"));
+    const list = countryNode("ul");
+    for (const source of row.sources) {
+      const link = countryNode("a", source.name);
+      link.href = source.url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      const item = countryNode("li");
+      item.append(link);
+      list.append(item);
+    }
+    sources.append(list);
+    profile.append(sources);
+  }
   if (hasObservations) {
     profile.append(countryFacts([
       ["GDP", countryValue(row.gdp_usd, row.gdp_year, money)],
@@ -605,8 +626,9 @@ function selectCountry(index, focus = false) {
   }
   if (row.benchmark) {
     const feed = countryNode("p", null, "country-feed");
-    if (row.index_available) {
-      const trigger = countryNode("button", row.benchmark + " · Sector drivers", "sector-trigger");
+    const sectorAction = window.sectorLabel(row.benchmark);
+    if (row.index_available && sectorAction) {
+      const trigger = countryNode("button", row.benchmark + " · " + sectorAction, "sector-trigger");
       trigger.type = "button";
       const note = countryNode("span");
       note.setAttribute("role", "status");
@@ -617,7 +639,7 @@ function selectCountry(index, focus = false) {
       };
       feed.append(trigger, note);
     } else {
-      feed.textContent = row.benchmark + " · economic data only";
+      feed.textContent = row.benchmark + (row.index_available ? "" : " · economic data only");
     }
     profile.append(feed);
   }
@@ -695,7 +717,7 @@ function renderEconomy(body, updateCountries = true){
       ? `Previously loaded annual indicators · ${years} · refresh failed`
       : `Annual indicators · ${years}`;
     const c=e.coverage||{};
-    $("economyNote").textContent=`World Bank annual data · GDP ${c.gdp||0}/${c.markets||0} · exports ${c.exports||0} · imports ${c.imports||0} · real trade growth ${c.export_growth||0}/${c.import_growth||0}. Each country shows its latest available year; trade balance uses matching export/import years.`;
+    $("economyNote").textContent=`${e.source} · GDP ${c.gdp||0}/${c.markets||0} · exports ${c.exports||0} · imports ${c.imports||0} · real trade growth ${c.export_growth||0}/${c.import_growth||0}. Each country shows its latest available year. Trade balance uses matching export and import years.`;
   }
   if(!board?.available){
     $("leaderMonthTop").textContent="";$("leaderMonthBottom").textContent="";

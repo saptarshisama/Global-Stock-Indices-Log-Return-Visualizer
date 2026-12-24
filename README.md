@@ -27,6 +27,10 @@ Choose a region and date range, then open **Market analysis**. Each view answers
 | Currency impact | Did the local index or its exchange rate produce the USD return? | The local return plus the FX contribution in percentage points equals the USD return before rounding. |
 | Co-movement | Which other markets have moved differently from my base index? | Choose two national benchmarks. Read the correlation alongside the matched sample size and how often both fell when the base index fell. At least 20 matching close-to-close intervals are required. |
 
+Taiwan's annual profile uses a 2025 snapshot from Taiwan's statistics agency and central bank, with links on the country card. TAIEX sector returns use official TWSE closing levels. Contribution estimates use TWSE-listed stock market-cap shares as proxies and show the residual separately.
+
+New Zealand's sector view shows gross total returns from the exchange's broad S&P/NZX All sector series for dates in its public chart history. The panel links to S&P's published monthly NZX 50 attribution.
+
 ### Deploy on Render
 
 The app needs a Python backend because price histories and FX rates are fetched

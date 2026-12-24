@@ -127,10 +127,11 @@
         <div id="countryData"><div class="empty">Loading country data…</div></div>
       </section>
 
-      <details class="data-notes"><summary>About the data</summary><p>Prices and exchange rates are fetched from Yahoo Finance when you update the chart. Returns are price returns and include currency movements from conversion to USD. Index histories may have different holiday calendars.</p><p>Regional and country GDP, GDP growth, GDP per capita, inflation, official exchange rates, and trade indicators use the latest available annual observations from World Bank World Development Indicators. Exports and imports are current US dollars; trade growth is real annual growth at constant prices. Trade balance is shown only when export and import years match. Exchange rates are annual local currency units per US dollar.</p><p>Regional growth and inflation are GDP weighted; GDP per capita is regional GDP divided by regional population. Coverage and data years are shown above. Country leaders compare one tracked national equity index per country over the previous completed calendar month, converted to USD.</p><p id="failureNote"></p></details>
+      <details class="data-notes"><summary>About the data</summary><p>Prices and exchange rates are fetched from Yahoo Finance when you update the chart. Returns are price returns and include currency movements from conversion to USD. Index histories may have different holiday calendars.</p><p>Regional and country GDP, GDP growth, GDP per capita, inflation, official exchange rates, and trade indicators use the latest available annual World Bank observations. Taiwan uses a dated snapshot from its statistics agency and central bank. Exports and imports are current US dollars; trade growth is real annual growth at constant prices. Trade balance is shown only when export and import years match. Exchange rates are annual local currency units per US dollar.</p><p>Regional growth and inflation are GDP weighted; GDP per capita is regional GDP divided by regional population. Coverage and data years are shown above. Country leaders compare one tracked national equity index per country over the previous completed calendar month, converted to USD.</p><p id="failureNote"></p></details>
     </main>
-    <footer><span>Sources: Yahoo Finance · World Bank World Development Indicators. Market data may be delayed.</span></footer>
+    <footer><span>Sources: Yahoo Finance · World Bank · Taiwan official statistics. Market data may be delayed.</span></footer>
   </div>
+  <script id="sectorCoverage" type="application/json">{{ sector_coverage | tojson }}</script>
   <script src="/static/sectors.js"></script>
   <script src="/static/trends.js"></script>
   <script src="/static/currency.js"></script>

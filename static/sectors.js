@@ -1,7 +1,8 @@
 (() => {
   "use strict";
-  const supported = ["S&P 500 (USA)", "TSX Composite (Canada)", "ASX 200 (Australia)"];
-  window.sectorMarkets = Object.freeze(supported);
+  const coverage = JSON.parse(document.getElementById("sectorCoverage").textContent);
+  const supported = Object.keys(coverage);
+  window.sectorLabel = name => Object.hasOwn(coverage, name) ? coverage[name] : "";
   const dialog = document.getElementById("sectorDrivers");
   if (!dialog) return;
   let activeRequest;
@@ -32,26 +33,27 @@
   function showData(host, data, market) {
     host.replaceChildren();
     const priced = data.rows.filter(row => row.change !== null).length;
-    const metrics = [["Index in " + data.currency, format(data.local, "%")]];
+    const metrics = [[(data.variation || "Index return") + " in " + data.currency, format(data.local, "%")]];
     if (data.weighted) {
       metrics.push(["Modeled impact", format(data.modeled, " pp")],
                    ["Unexplained move", format(data.residual, " pp")]);
     }
-    if (data.currency !== "USD" && Number.isFinite(data.local) && Number.isFinite(market.return)) {
-      metrics.push(["FX incl. interaction", format(market.return - data.local, " pp")]);
+    if (data.currency !== "USD" && Number.isFinite(market.currency_breakdown?.fx_effect_pp)) {
+      metrics.push(["Chart FX impact", format(market.currency_breakdown.fx_effect_pp, " pp")]);
     }
     summary(host, metrics);
     const note = data.weighted
-      ? "Estimated from " + format(data.coverage, "%", 1, false) + " of index weight on " + data.weight_date + " · " +
+      ? "Estimated from " + format(data.coverage, "%", 1, false) + " of " + (data.weight_basis || "index weight") + " on " + data.weight_date + " · " +
         priced + " of " + data.rows.length + " sectors priced. Impact is in percentage points (pp)."
-      : "Sector returns only. Impact estimates require a start date within one year on or after the " +
-        data.weight_date + " weight snapshot.";
+      : priced + " of " + data.rows.length + " sectors priced." + (data.weight_date
+        ? " Impact estimates require a start date within one year on or after the " + data.weight_date + " weight snapshot."
+        : " These are broad NZX sector returns. The exchange publishes about one year of history.");
     host.append(status(note));
     if (!priced) host.append(status("Sector prices are unavailable for these exact trading dates."));
     const table = element("table", undefined, "sd-table");
     table.setAttribute("aria-label", "Sector drivers for " + market.name);
     const head = table.createTHead().insertRow();
-    const labels = ["Sector", ...(data.weighted ? ["Weight"] : []), "Return", ...(data.weighted ? ["Impact"] : [])];
+    const labels = ["Sector", ...(data.weighted ? [data.weight_basis || "Weight"] : []), "Return", ...(data.weighted ? ["Impact"] : [])];
     for (const title of labels) {
       const th = element("th", title);
       th.scope = "col";
@@ -65,7 +67,7 @@
       const row = body.insertRow();
       const th = element("th", item.sector);
       th.scope = "row";
-      th.append(element("small", item.proxy || "No mapped instrument"));
+      if (item.proxy) th.append(element("small", item.proxy));
       row.append(th);
       if (data.weighted) row.insertCell().textContent = format(item.weight, "%", 1, false);
       row.insertCell().textContent = format(item.change, "%");
@@ -86,15 +88,21 @@
     host.append(table);
     const details = element("details");
     details.append(element("summary", "Sources and calculation"));
-    details.append(element("p", "Local returns use Yahoo Finance adjusted closes on both displayed dates. " +
+    details.append(element("p", data.methodology || ("Local returns use Yahoo Finance adjusted closes on both displayed dates. " +
       "ETF proxies include distributions and may have different holdings from the benchmark sector. " +
       "Estimated impact uses the fixed reference weight multiplied by the sector return. " +
-      "The unexplained move includes coverage gaps, weight changes and differences between the index and its proxies."));
-    const source = element("a", data.source + " · " + data.weight_date);
-    source.href = data.source_url;
-    source.target = "_blank";
-    source.rel = "noopener noreferrer";
-    details.append(source);
+      "The unexplained move includes coverage gaps, weight changes and differences between the index and its proxies.")));
+    const refs = [{name: data.source, url: data.source_url}];
+    if (data.reference) refs.push(data.reference);
+    for (const ref of refs) {
+      const source = element("a", ref.name);
+      source.href = ref.url;
+      source.target = "_blank";
+      source.rel = "noopener noreferrer";
+      const line = element("p");
+      line.append(source);
+      details.append(line);
+    }
     host.append(details);
   }
 
@@ -113,7 +121,7 @@
     close.onclick = () => dialog.close();
     const heading = element("header", undefined, "sd-heading");
     const subheading = element("div");
-    subheading.append(element("small", "Sector drivers"), title);
+    subheading.append(element("small", window.sectorLabel(market.name) || "Sector coverage"), title);
     heading.append(subheading, close);
     const host = element("div", undefined, "sd-content");
     const dates = market.dates || [];

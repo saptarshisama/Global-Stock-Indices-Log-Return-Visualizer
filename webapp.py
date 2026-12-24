@@ -14,7 +14,7 @@ from urllib.request import Request, urlopen
 from flask import Flask, jsonify, render_template, request
 
 import index_comparison as data
-from sectors import sectors_bp
+from sectors import SECTOR_COVERAGE, sectors_bp
 
 app = Flask(__name__)
 app.register_blueprint(sectors_bp)
@@ -163,6 +163,13 @@ def _wdi_snapshot():
         return {}
 
 
+@lru_cache(maxsize=1)
+def _taiwan_annual():
+    path = Path(__file__).parent / "assets" / "taiwan-annual.json"
+    with path.open(encoding="utf-8") as source:
+        return json.load(source)
+
+
 def _world_bank_data(codes, force_refresh=False):
     """Merge dated observations per country; never replace good data with a failed batch."""
     snapshot = _wdi_snapshot()
@@ -186,7 +193,7 @@ def _world_bank_data(codes, force_refresh=False):
     statuses = {}
     for code, sources in origins.items():
         if not sources:
-            statuses[code] = "unsupported" if code == "TWN" else "unavailable"
+            statuses[code] = "unavailable"
         elif len(sources) == 1:
             statuses[code] = next(iter(sources))
         else:
@@ -268,6 +275,20 @@ def _economic_summary(region, force_refresh=False):
     benchmarks = {item[0]: item[3] for item in countries}
     country_regions = {item[0]: item[2] for item in countries}
     observations, statuses = _world_bank_data(names, force_refresh)
+    taiwan_sources = []
+    if "TWN" in names:
+        taiwan = _taiwan_annual()
+        indicators = taiwan["observations"]
+        for indicator, point in indicators.items():
+            observations[indicator]["TWN"] = point
+        year, gdp = indicators["NY.GDP.MKTP.CD"]
+        # DGBAS publishes GDP and GDP per capita. Use their ratio for the
+        # effective population in the regional per-capita aggregate.
+        observations["SP.POP.TOTL"]["TWN"] = (year, gdp / indicators["NY.GDP.PCAP.CD"][1])
+        traded = indicators["NE.EXP.GNFS.CD"][1] + indicators["NE.IMP.GNFS.CD"][1]
+        observations["NE.TRD.GNFS.ZS"]["TWN"] = (year, 100 * traded / gdp)
+        statuses["TWN"] = "official_snapshot"
+        taiwan_sources = taiwan["sources"]
 
     gdp_rows = observations.get("NY.GDP.MKTP.CD", {})
     growth_rows = observations.get("NY.GDP.MKTP.KD.ZG", {})
@@ -317,6 +338,7 @@ def _economic_summary(region, force_refresh=False):
             "code": code, "country": country,
             "region": country_regions.get(code),
             "indicator_status": statuses[code],
+            "sources": taiwan_sources if code == "TWN" else [],
             "gdp_growth_year": int(growth[0]) if growth else None,
             "gdp_per_capita_year": int(per_capita[0]) if per_capita else None,
             "inflation_year": int(inflation[0]) if inflation else None,
@@ -362,7 +384,8 @@ def _economic_summary(region, force_refresh=False):
                      "exports": len(exports_rows), "imports": len(imports_rows),
                      "export_growth": len(export_growth_rows),
                      "import_growth": len(import_growth_rows), "trade_to_gdp": len(trade_gdp_rows)},
-        "source": "World Bank World Development Indicators",
+        "source": ("World Bank and Taiwan official statistics" if taiwan_sources
+                   else "World Bank World Development Indicators"),
         "countries": country_rows,
     }
     if not any((summary["gdp_usd"], summary["gdp_growth_pct"],
@@ -392,7 +415,7 @@ def economy():
         annual = _economic_summary(region, force_refresh)
         body["economy"] = annual
         if not annual.get("available") or any(
-            row["indicator_status"] not in ("live", "unsupported")
+            row["indicator_status"] not in ("live", "official_snapshot")
             for row in annual.get("countries", [])
         ):
             ttl = 300
@@ -487,7 +510,7 @@ def _markets(region):
 
 @app.get("/")
 def home():
-    return render_template("index.html")
+    return render_template("index.html", sector_coverage=SECTOR_COVERAGE)
 
 
 @app.get("/api/returns")
