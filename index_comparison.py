@@ -84,6 +84,7 @@ INDICES: dict[str, tuple[str, str, str, int]] = {
     "OMX Stockholm 30 (Sweden)": ("^OMX", "Europe", "SEK", 3),
     "OMX Copenhagen 25 (Denmark)": ("^OMXC25", "Europe", "DKK", 3),
     "OMX Helsinki 25 (Finland)": ("^OMXH25", "Europe", "EUR", 3),
+    "Oslo Børs Benchmark Index (Norway)": ("OSEBX.OL", "Europe", "NOK", 3),
     "ATX (Austria)": ("^ATX", "Europe", "EUR", 3),
     "PSI (Portugal)": ("^BVLG", "Europe", "EUR", 3),
     "Athex Composite (Greece)": ("GD.AT", "Europe", "EUR", 3),
@@ -126,8 +127,9 @@ INDICES: dict[str, tuple[str, str, str, int]] = {
 #       overnight, reported as +948%), so it is rejected by the split guard.
 #   ^SET.BK (Thailand), PSEI.PS (Philippines), ^VNINDEX (Vietnam)
 #   ^WIG20 / WIG20.WA (Poland), ^BUX (Hungary), PX.PR (Czechia)
-#   ^OSEAX (Norway), ^IPSA (Chile), ^COLCAP (Colombia)
-#   ^CASE30 (Egypt), ^DFMGI (UAE), ^QSI (Qatar)
+#   ^OSEAX (Norway; the supported broad benchmark is OSEBX.OL)
+#   ^IPSA (Chile), ^COLCAP (Colombia), ^BVL (Peru)
+#   ^CASE30 (Egypt), ^DFMGI / ADXGI (UAE), ^QSI (Qatar)
 #   ^MERV (Argentina)              — only 64 rows and no currency reported
 
 REGION_ORDER = ["Americas", "Europe", "Asia", "Oceania", "Africa", "Crypto"]
@@ -232,6 +234,7 @@ class Series:
     index: object  # DatetimeIndex
     cum_log: np.ndarray  # cumulative log return, in log units
     currency: str = "USD"  # the currency this path is measured in
+    currency_breakdown: dict | None = None  # endpoint attribution on matched index and FX dates
 
     @property
     def final_log(self) -> float:

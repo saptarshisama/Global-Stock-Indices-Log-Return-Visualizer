@@ -1,0 +1,23 @@
+.signals { margin: 28px 0 20px; padding: 20px clamp(12px,2vw,26px); color:var(--ink); background:var(--panel); border:1px solid var(--rule); }
+.signals h2 { margin:0 0 14px; font:500 clamp(25px,3vw,37px)/1.1 var(--serif); letter-spacing:-.035em; }
+.signals h3 { margin:18px 0 12px; font:500 23px/1.2 var(--serif); }
+.signal-tabs { display:flex; flex-wrap:wrap; border-bottom:1px solid var(--rule); gap:1px 8px; }
+.signal-tabs button { cursor:pointer; color:var(--muted); background:transparent; border:0; border-bottom:3px solid transparent; padding:12px 8px; font:13px var(--mono); }
+.signal-tabs button[aria-selected=true] { color:var(--blue); border-bottom-color:currentColor; }
+.signal-context, .signals small { color:var(--muted); font:12px/1.5 var(--mono); overflow-wrap:anywhere; }
+.signal-fields,.signal-peers { display:flex; flex-wrap:wrap; align-items:end; gap:8px 14px; }
+.signal-fields label { display:grid; gap:5px; min-width:0; color:var(--muted); font:12px var(--mono); }
+.signal-fields select { width:100%; max-width:100%; }
+.signal-fields button,.signal-peers button { padding:8px 14px; min-height:42px; background:var(--field); border:1px solid var(--field-rule); color:var(--blue); cursor:pointer; }
+.signal-peers { margin-bottom:14px; }
+.pair-detail { padding:10px 18px; margin:15px 0; border-left:3px solid var(--blue); background:var(--field); }
+.pair-detail p { margin:5px 0; }
+.signal-score { color:var(--blue); font:500 clamp(32px,4vw,52px)/1.2 var(--serif); }
+.market-toggle button.market-name { color:var(--blue); white-space:normal; text-align:left; border:0; background:transparent; padding:3px 0; text-decoration:underline; text-underline-offset:3px; font:14px var(--serif); cursor:pointer; }
+.sector-trigger { cursor:pointer; color:var(--blue); background:var(--field); border:1px solid var(--field-rule); min-height:40px; padding:6px 10px; }
+@media(max-width:560px) {
+  .signal-fields { align-items:stretch; flex-direction:column; }
+  .signal-fields select { font-size:16px; }
+  .signal-tabs { gap:0; }
+  .signal-tabs button { min-height:44px; font-size:12px; }
+}

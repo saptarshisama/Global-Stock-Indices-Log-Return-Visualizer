@@ -6,6 +6,10 @@
   <meta name="theme-color" content="#fbfaf7">
   <title>Market Returns</title>
   <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/signals.css">
+  <link rel="stylesheet" href="/static/sectors.css">
+  <link rel="stylesheet" href="/static/trends.css">
+  <link rel="stylesheet" href="/static/currency.css">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 </head>
 <body>
@@ -36,8 +40,8 @@
         </label>
         <label>CHART
           <select id="chartType">
-            <option value="regions">Multi chart by region</option>
-            <option value="line">All markets on one chart</option>
+            <option value="regions">Regional overview</option>
+            <option value="line">Combined market chart</option>
             <option value="bar">Return ranking</option>
             <option value="risk">Risk vs. return</option>
           </select>
@@ -49,9 +53,53 @@
         <button id="refresh" class="refresh-button" type="button" aria-busy="false"><span class="refresh-spinner" aria-hidden="true"></span><span id="refreshLabel">Refresh data</span></button>
       </section>
 
-      <section class="summary-row" id="summary" aria-live="polite">
-        <div><span class="metric-label">PERIOD</span><strong id="periodLabel">—</strong></div>
-        <div><span class="metric-label">MARKETS LOADED</span><strong id="marketCount">—</strong></div>
+      <div id="status" class="status" role="status"></div>
+      <nav class="section-links" aria-label="Dashboard sections">
+        <a href="#chartTitle">Return charts</a>
+        <a href="#marketAnalysis">Market analysis</a>
+        <a href="#economyTitle">Regional economy</a>
+        <a href="#countryExplorer">Country economy &amp; trade</a>
+      </nav>
+      <section class="chart-card" aria-labelledby="chartTitle">
+        <div class="chart-heading">
+          <div><h2 id="chartTitle">Cumulative returns</h2></div>
+          <button id="snapshot" type="button" class="snapshot-button" disabled>Save snapshot</button>
+        </div>
+        <div class="chart-context" id="summary" aria-live="polite">
+          <span><strong id="periodLabel">—</strong></span>
+          <span><strong id="marketCount">—</strong> markets loaded</span>
+          <span>USD · Yahoo Finance</span>
+        </div>
+        <p class="chart-guide" id="chartHelp"></p>
+        <div class="chart-panels" id="chartPanels" aria-label="Market return chart"></div>
+      </section>
+
+      <section class="signals" aria-labelledby="marketAnalysis">
+        <h2 id="marketAnalysis">Market analysis</h2>
+        <div class="signal-tabs" role="tablist" aria-label="Analysis view">
+          <button id="tab-breadth" role="tab" aria-selected="true" aria-controls="view-breadth">Breadth</button>
+          <button id="tab-rotation" role="tab" aria-selected="false" tabindex="-1" aria-controls="view-rotation">Leadership</button>
+          <button id="tab-drivers" role="tab" aria-selected="false" tabindex="-1" aria-controls="view-drivers">Sector drivers</button>
+          <button id="tab-currency" role="tab" aria-selected="false" tabindex="-1" aria-controls="view-currency">Currency impact</button>
+          <button id="tab-correlation" role="tab" aria-selected="false" tabindex="-1" aria-controls="view-correlation">Co-movement</button>
+        </div>
+        <p id="signalContext" class="signal-context" role="status"></p>
+        <section id="view-breadth" role="tabpanel" aria-labelledby="tab-breadth"><h3>Market breadth</h3><div id="breadth"></div></section>
+        <section id="view-rotation" role="tabpanel" aria-labelledby="tab-rotation" hidden><h3>Leadership rotation</h3><div id="rotation"></div></section>
+        <section id="view-drivers" role="tabpanel" aria-labelledby="tab-drivers" hidden>
+          <h3>Sector drivers</h3>
+          <div class="signal-fields"><label>Equity index<select id="driverIndex"></select></label>
+            <button id="driverOpen" type="button" disabled>Inspect sectors</button></div>
+          <p id="driverCoverage"></p>
+        </section>
+        <section id="view-currency" role="tabpanel" aria-labelledby="tab-currency" hidden><h3>Currency impact</h3><div id="currencyLens"></div></section>
+        <section id="view-correlation" role="tabpanel" aria-labelledby="tab-correlation" hidden><h3>Market co-movement</h3><div id="correlationLens"></div></section>
+      </section>
+      <dialog id="sectorDrivers" aria-label="Index sector drivers"></dialog>
+      <section class="market-section">
+        <div class="market-heading"><div><div class="eyebrow">MARKET KEY</div><h2>Find a market</h2></div><input id="marketSearch" type="search" placeholder="Search markets…" aria-label="Search markets"></div>
+        <p class="market-list-hint">Open a region to browse markets. Searching opens matching results.</p>
+        <div class="market-list" id="marketList"><div class="empty">Choose a region and load its market data.</div></div>
       </section>
 
       <section class="economy-section" aria-labelledby="economyTitle">
@@ -62,29 +110,32 @@
           <section class="leader-card"><h3>Top countries <span id="leaderMonthTop">—</span></h3><div id="topCountries" class="leader-list"><div class="empty">Loading monthly returns…</div></div></section>
           <section class="leader-card"><h3>Bottom countries <span id="leaderMonthBottom">—</span></h3><div id="bottomCountries" class="leader-list"><div class="empty">Loading monthly returns…</div></div></section>
         </div>
-        <div class="country-data-heading"><div><h3>Country economy &amp; trade</h3><span id="countryCount" class="section-note">—</span></div><label class="country-sort-label">SORT BY<select id="countrySort"><option value="exports">Largest exports</option><option value="export_growth">Fastest export growth</option><option value="imports">Largest imports</option><option value="import_growth">Fastest import growth</option><option value="trade_surplus">Largest trade surplus</option><option value="trade_deficit">Largest trade deficit</option><option value="gdp">Largest GDP</option></select></label></div>
-        <div id="countryData" class="country-grid"><div class="empty">Loading country data…</div></div>
-      </section>
-
-      <section class="chart-card">
-        <div class="chart-heading">
-          <div><h2 id="chartTitle">Cumulative return (%)</h2></div>
-          <button id="snapshot" class="snapshot-button" disabled>Save snapshot</button>
+        <div class="country-data-heading" id="countryExplorer" tabindex="-1">
+          <h3>Country economy &amp; trade</h3><span id="countryCount" class="section-note"></span>
         </div>
-        <div class="chart-panels" id="chartPanels" aria-label="Market return chart"></div>
-        <div class="chart-foot"><span id="chartHelp">Hover a line for its return. Use the market key to show or hide lines.</span><span>USD · Yahoo Finance</span></div>
+        <div class="country-tools">
+          <label>Find an economy<input id="countrySearch" type="search" placeholder="Country, code or currency"></label>
+          <label id="countryRegionLabel">Region<select id="countryRegionFilter"><option value="all">All regions</option></select></label>
+          <label>Rank by<select id="countrySort"><option value="exports">Largest exports</option><option value="export_growth">Fastest export growth</option><option value="imports">Largest imports</option><option value="import_growth">Fastest import growth</option><option value="trade_surplus">Largest trade surplus</option><option value="trade_deficit">Largest trade deficit</option><option value="gdp">Largest GDP</option></select></label>
+        </div>
+        <div class="country-nav" id="countryNav" hidden>
+          <span id="countryPosition" role="status"></span>
+          <button type="button" id="countryPrevious" aria-label="Previous country">←</button>
+          <button type="button" id="countryNext" aria-label="Next country">→</button>
+        </div>
+        <div id="countryRail" class="country-rail" role="group" aria-label="Countries by selected ranking"></div>
+        <div id="countryData"><div class="empty">Loading country data…</div></div>
       </section>
 
-      <section class="market-section">
-        <div class="market-heading"><div><div class="eyebrow">MARKET KEY</div><h2>Find a market</h2></div><input id="marketSearch" type="search" placeholder="Search markets…" aria-label="Search markets"></div>
-        <div class="market-list" id="marketList"><div class="empty">Choose a region and load its market data.</div></div>
-      </section>
-
-      <div id="status" class="status" role="status"></div>
       <details class="data-notes"><summary>About the data</summary><p>Prices and exchange rates are fetched from Yahoo Finance when you update the chart. Returns are price returns and include currency movements from conversion to USD. Index histories may have different holiday calendars.</p><p>Regional and country GDP, GDP growth, GDP per capita, inflation, official exchange rates, and trade indicators use the latest available annual observations from World Bank World Development Indicators. Exports and imports are current US dollars; trade growth is real annual growth at constant prices. Trade balance is shown only when export and import years match. Exchange rates are annual local currency units per US dollar.</p><p>Regional growth and inflation are GDP weighted; GDP per capita is regional GDP divided by regional population. Coverage and data years are shown above. Country leaders compare one tracked national equity index per country over the previous completed calendar month, converted to USD.</p><p id="failureNote"></p></details>
     </main>
     <footer><span>Sources: Yahoo Finance · World Bank World Development Indicators. Market data may be delayed.</span></footer>
   </div>
+  <script src="/static/sectors.js"></script>
+  <script src="/static/trends.js"></script>
+  <script src="/static/currency.js"></script>
+  <script src="/static/correlation.js"></script>
+  <script src="/static/signals.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

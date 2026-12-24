@@ -15,6 +15,18 @@ python webapp.py
 
 Then open <http://127.0.0.1:5001>.
 
+### Market analysis
+
+Choose a region and date range, then open **Market analysis**. Each view answers a different question about the selected equity markets.
+
+| View | Question | How to read it |
+|---|---|---|
+| Sector drivers | Which sectors contributed to an index move? | Click an equity index in the market key or inspect it in Sector drivers. Check the source, weight date, estimated contributions and residual together. |
+| Breadth | How many countries are participating in the move? | Compare the fraction of advancing national benchmarks across regions and over adjacent windows. Each country gets one vote. |
+| Leadership | Which markets are overtaking their peers? | Compare each country's old and new rank and its recent USD return relative to the peer median. |
+| Currency impact | Did the local index or its exchange rate produce the USD return? | The local return plus the FX contribution in percentage points equals the USD return before rounding. |
+| Co-movement | Which other markets have moved differently from my base index? | Choose two national benchmarks. Read the correlation alongside the matched sample size and how often both fell when the base index fell. At least 20 matching close-to-close intervals are required. |
+
 ### Deploy on Render
 
 The app needs a Python backend because price histories and FX rates are fetched
@@ -25,9 +37,14 @@ the app with Gunicorn. Market data is fetched from Yahoo Finance on each chart
 request; no API key is required.
 
 The regional index list reflects Yahoo Finance coverage and is not an exhaustive
-catalogue of every exchange. Market histories can be unavailable or delayed.
+catalogue of every exchange. The country economy panel covers 43 economies,
+including Saudi Arabia, the UAE, Norway, Poland, Thailand, the Philippines,
+Vietnam, Chile, Colombia, Peru and Argentina. Their currencies, GDP and trade
+indicators follow the selected region. A country benchmark is named in the panel;
+daily return data is shown only when Yahoo Finance provides a usable history.
+Norway's Oslo Børs Benchmark Index is included in the chart universe.
 
-Compares the **cumulative log returns** of **47 indices across 6 regions** — ranked best to worst, grouped by region, in local currency or converted to USD so markets are comparable on one basis.
+Compares the **cumulative log returns** of **49 indices across 6 regions** — ranked best to worst, grouped by region, in local currency or converted to USD so markets are comparable on one basis.
 
 ## Just run it
 
@@ -41,7 +58,7 @@ No arguments. It opens a menu:
 ```
 ----------------------------------------------------------------
   GLOBAL MARKET ANALYSIS - cumulative log returns
-  47 indices across 6 regions
+  49 indices across 6 regions
 ----------------------------------------------------------------
 
 How do you want to start?

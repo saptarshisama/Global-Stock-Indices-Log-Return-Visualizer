@@ -2,6 +2,9 @@
 
 from datetime import date, datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
+from http.client import HTTPException
+from pathlib import Path
 from threading import Lock
 from time import monotonic
 import json
@@ -11,15 +14,18 @@ from urllib.request import Request, urlopen
 from flask import Flask, jsonify, render_template, request
 
 import index_comparison as data
+from sectors import sectors_bp
 
 app = Flask(__name__)
+app.register_blueprint(sectors_bp)
 _cache = {}
 _cache_lock = Lock()
 _economy_cache = {}
 _world_bank_cache = {}
 
-# One representative national equity benchmark per country. Regional and
-# multi-country composites are excluded from the country leaderboard.
+# One representative national equity benchmark per country. Countries whose
+# benchmark has no dependable Yahoo daily history still appear in economic and
+# trade coverage, but are not included in the monthly market-return leaderboard.
 COUNTRY_BENCHMARKS = [
     ("USA", "United States", "namer", "S&P 500 (USA)"),
     ("CAN", "Canada", "namer", "TSX Composite (Canada)"),
@@ -42,6 +48,10 @@ COUNTRY_BENCHMARKS = [
     ("TUR", "Türkiye", "emea", "BIST 100 (Turkey)"),
     ("ISR", "Israel", "emea", "TA-125 (Israel)"),
     ("ZAF", "South Africa", "emea", "JSE Top 40 (South Africa)"),
+    ("NOR", "Norway", "emea", "Oslo Børs Benchmark Index (Norway)"),
+    ("POL", "Poland", "emea", "WIG 20 (Poland)"),
+    ("SAU", "Saudi Arabia", "emea", "Tadawul All Share Index (Saudi Arabia)"),
+    ("ARE", "United Arab Emirates", "emea", "ADX General / DFM General (UAE)"),
     ("JPN", "Japan", "apac", "Nikkei 225 (Japan)"),
     ("CHN", "China", "apac", "SSE Composite (China)"),
     ("HKG", "Hong Kong", "apac", "Hang Seng (Hong Kong)"),
@@ -53,6 +63,13 @@ COUNTRY_BENCHMARKS = [
     ("MYS", "Malaysia", "apac", "FTSE Bursa KLCI (Malaysia)"),
     ("AUS", "Australia", "apac", "ASX 200 (Australia)"),
     ("NZL", "New Zealand", "apac", "NZX 50 (New Zealand)"),
+    ("THA", "Thailand", "apac", "SET Index (Thailand)"),
+    ("PHL", "Philippines", "apac", "PSEi (Philippines)"),
+    ("VNM", "Vietnam", "apac", "VN-Index (Vietnam)"),
+    ("CHL", "Chile", "latam", "S&P IPSA (Chile)"),
+    ("COL", "Colombia", "latam", "COLCAP (Colombia)"),
+    ("PER", "Peru", "latam", "S&P/BVL Peru General (Peru)"),
+    ("ARG", "Argentina", "latam", "S&P Merval (Argentina)"),
 ]
 
 WB_INDICATORS = (
@@ -86,6 +103,12 @@ COUNTRY_CURRENCIES = {
     "TWN": ("TWD", "New Taiwan dollar"), "SGP": ("SGD", "Singapore dollar"),
     "IDN": ("IDR", "Indonesian rupiah"), "MYS": ("MYR", "Malaysian ringgit"),
     "AUS": ("AUD", "Australian dollar"), "NZL": ("NZD", "New Zealand dollar"),
+    "NOR": ("NOK", "Norwegian krone"), "POL": ("PLN", "Polish złoty"),
+    "SAU": ("SAR", "Saudi riyal"), "ARE": ("AED", "UAE dirham"),
+    "THA": ("THB", "Thai baht"), "PHL": ("PHP", "Philippine peso"),
+    "VNM": ("VND", "Vietnamese đồng"), "CHL": ("CLP", "Chilean peso"),
+    "COL": ("COP", "Colombian peso"), "PER": ("PEN", "Peruvian sol"),
+    "ARG": ("ARS", "Argentine peso"),
 }
 
 REGION_NAMES = {
@@ -94,42 +117,81 @@ REGION_NAMES = {
 }
 
 
-def _world_bank_data():
-    """Fetch and briefly cache latest non-empty indicators for tracked countries."""
-    cached = _world_bank_cache.get("tracked-countries")
-    if cached and cached[0] > monotonic():
-        return cached[1]
+def _fetch_wdi_indicator(indicator, force_refresh):
+    """One WDI series across economies. Preserve the last successful response on error."""
+    now = monotonic()
+    with _cache_lock:
+        cached = _world_bank_cache.get(indicator)
+    if cached and cached[0] > now and not force_refresh:
+        return cached[1], cached[2]
 
-    codes = [item[0] for item in COUNTRY_BENCHMARKS]
-    chunks = [codes[start:start + 8] for start in range(0, len(codes), 8)]
+    url = (f"https://api.worldbank.org/v2/country/all/indicator/{indicator}"
+           "?format=json&per_page=400&mrnev=1")
+    req = Request(url, headers={"User-Agent": "MarketReturnsDashboard/1.0"})
+    try:
+        with urlopen(req, timeout=8) as response:
+            meta, rows = json.load(response)
+        if meta["pages"] != 1 or not rows:
+            raise ValueError("Incomplete WDI response")
+        points = {row["countryiso3code"]: (int(row["date"]), float(row["value"]))
+                  for row in rows if row["value"] is not None and row["indicator"]["id"] == indicator}
+        if not points:
+            raise ValueError("Empty WDI series")
+    except (HTTPException, OSError, ValueError, KeyError, TypeError) as error:
+        app.logger.warning("World Bank request for %s failed: %s", indicator, error)
+        with _cache_lock:
+            # A concurrent refresh may have succeeded while this request was pending.
+            previous = _world_bank_cache.get(indicator)
+            if previous and previous != cached and previous[0] > now:
+                return previous[1], previous[2]
+            points = previous[1] if previous else {}
+            _world_bank_cache[indicator] = (monotonic() + 120, points, False)
+        return points, False
+    with _cache_lock:
+        _world_bank_cache[indicator] = (monotonic() + 86400, points, True)
+    return points, True
 
-    def fetch_chunk(country_codes):
-        country_path = ";".join(country_codes)
-        indicator_path = ";".join(WB_INDICATORS)
-        url = ("https://api.worldbank.org/v2/country/" + country_path +
-               "/indicator/" + indicator_path +
-               "?source=2&format=json&per_page=1000&mrnev=1")
-        req = Request(url, headers={"User-Agent": "MarketReturnsDashboard/1.0"})
-        try:
-            with urlopen(req, timeout=20) as response:
-                body = json.loads(response.read().decode("utf-8"))
-            if (not isinstance(body, list) or len(body) < 2 or
-                    not isinstance(body[1], list)):
-                return []
-            return [row for row in body[1] if row.get("value") is not None]
-        except Exception:
-            return []
 
-    results = {indicator: [] for indicator in WB_INDICATORS}
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        for rows in pool.map(fetch_chunk, chunks):
-            for row in rows:
-                indicator = (row.get("indicator") or {}).get("id")
-                if indicator in results:
-                    results[indicator].append(row)
-    if any(results.values()):
-        _world_bank_cache["tracked-countries"] = (monotonic() + 86400, results)
-    return results
+@lru_cache(maxsize=1)
+def _wdi_snapshot():
+    snapshot_path = Path(__file__).parent / "assets" / "wdi-latest.json"
+    try:
+        with snapshot_path.open(encoding="utf-8") as source:
+            return json.load(source)["observations"]
+    except (OSError, ValueError, KeyError) as error:
+        app.logger.warning("Saved WDI observations unavailable: %s", error)
+        return {}
+
+
+def _world_bank_data(codes, force_refresh=False):
+    """Merge dated observations per country; never replace good data with a failed batch."""
+    snapshot = _wdi_snapshot()
+    observations = {indicator: {} for indicator in WB_INDICATORS}
+    origins = {code: set() for code in codes}
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        futures = {indicator: pool.submit(_fetch_wdi_indicator, indicator, force_refresh)
+                   for indicator in WB_INDICATORS}
+        for indicator, future in futures.items():
+            points, current = future.result()
+            for code in codes:
+                saved = snapshot.get(code, {}).get(indicator)
+                point = points.get(code)
+                if saved and (not point or saved[0] > point[0]):
+                    observations[indicator][code] = saved
+                    origins[code].add("saved")
+                elif point:
+                    observations[indicator][code] = point
+                    origins[code].add("live" if current else "saved")
+
+    statuses = {}
+    for code, sources in origins.items():
+        if not sources:
+            statuses[code] = "unsupported" if code == "TWN" else "unavailable"
+        elif len(sources) == 1:
+            statuses[code] = next(iter(sources))
+        else:
+            statuses[code] = "mixed"
+    return observations, statuses
 
 
 def _month_ends(today):
@@ -143,6 +205,7 @@ def _month_ends(today):
 def _country_month_returns(region):
     countries = [item for item in COUNTRY_BENCHMARKS
                  if region == "world" or item[2] == region]
+    countries = [item for item in countries if item[3] in data.INDICES]
     today = date.today()
     prior_end, latest_end = _month_ends(today)
     fetch_start = (prior_end - timedelta(days=12)).isoformat()
@@ -196,30 +259,15 @@ def _country_month_returns(region):
     }
 
 
-def _economic_summary(region):
+def _economic_summary(region, force_refresh=False):
     countries = [item for item in COUNTRY_BENCHMARKS
                  if region == "world" or item[2] == region]
     if not countries:
         return {"available": False, "message": "Economic data is not applicable to crypto."}
     names = {item[0]: item[1] for item in countries}
-    observations = {}
-    try:
-        fetched = _world_bank_data()
-    except Exception:
-        fetched = {}
-    for indicator in WB_INDICATORS:
-        by_country = {}
-        for row in fetched.get(indicator, []):
-            iso = row.get("countryiso3code")
-            if iso not in names:
-                continue
-            year = row.get("date")
-            value = row.get("value")
-            if year and value is not None:
-                current = by_country.get(iso)
-                if current is None or int(year) > int(current[0]):
-                    by_country[iso] = (year, float(value))
-        observations[indicator] = by_country
+    benchmarks = {item[0]: item[3] for item in countries}
+    country_regions = {item[0]: item[2] for item in countries}
+    observations, statuses = _world_bank_data(names, force_refresh)
 
     gdp_rows = observations.get("NY.GDP.MKTP.CD", {})
     growth_rows = observations.get("NY.GDP.MKTP.KD.ZG", {})
@@ -267,6 +315,13 @@ def _economic_summary(region):
                        if trade_year and gdp and int(gdp[0]) == trade_year and gdp[1] else None)
         country_rows.append({
             "code": code, "country": country,
+            "region": country_regions.get(code),
+            "indicator_status": statuses[code],
+            "gdp_growth_year": int(growth[0]) if growth else None,
+            "gdp_per_capita_year": int(per_capita[0]) if per_capita else None,
+            "inflation_year": int(inflation[0]) if inflation else None,
+            "benchmark": benchmarks.get(code),
+            "index_available": benchmarks.get(code) in data.INDICES,
             "currency_code": currency_code, "currency_name": currency_name,
             "gdp_usd": round(gdp[1]) if gdp else None,
             "gdp_year": int(gdp[0]) if gdp else None,
@@ -319,23 +374,41 @@ def _economic_summary(region):
 @app.get("/api/economy")
 def economy():
     region = request.args.get("region", "world").lower()
-    if region == "crypto":
-        return jsonify(region=region, economy=_economic_summary(region),
-                       leaderboard={"available": False,
-                                    "message": "Monthly index returns do not apply to crypto."})
-    if region not in REGION_NAMES:
+    part = request.args.get("part", "both")
+    if region not in REGION_NAMES and region != "crypto":
         return jsonify(error="Choose a supported region."), 400
+    if part not in ("annual", "monthly", "both"):
+        return jsonify(error="Choose annual or monthly data."), 400
+
     force_refresh = request.args.get("refresh") == "1"
-    key = region
+    key = (region, part)
     cached = _economy_cache.get(key)
     if not force_refresh and cached and cached[0] > monotonic():
         return jsonify(cached[1])
-    economy_data = _economic_summary(region)
-    leaderboard = _country_month_returns(region)
-    body = {"region": region, "economy": economy_data,
-            "leaderboard": {"available": True, **leaderboard}}
-    if economy_data.get("available"):
-        _economy_cache[key] = (monotonic() + 86400, body)
+
+    body = {"region": region}
+    ttl = 86400
+    if part in ("annual", "both"):
+        annual = _economic_summary(region, force_refresh)
+        body["economy"] = annual
+        if not annual.get("available") or any(
+            row["indicator_status"] not in ("live", "unsupported")
+            for row in annual.get("countries", [])
+        ):
+            ttl = 300
+    if part in ("monthly", "both"):
+        if region == "crypto":
+            board = {"available": False, "message": "Monthly country returns do not apply to crypto."}
+        else:
+            try:
+                board = _country_month_returns(region)
+            except Exception:
+                app.logger.exception("Monthly country returns unavailable for %s", region)
+                board = {"available": False, "message": "Monthly index returns are unavailable."}
+        if not board.get("available"):
+            ttl = 300
+        body["leaderboard"] = board
+    _economy_cache[key] = (monotonic() + ttl, body)
     return jsonify(body)
 
 
@@ -347,20 +420,34 @@ def _fetch_parallel(universe, start, end, fx):
         if close is None:
             return None, (name, ticker, reason)
         measured = currency
+        local_close = close
+        fx_return = 0.0
         if currency != "USD":
             rate = fx.get(currency)
             if rate is None:
                 return None, (name, ticker, f"no {currency}->USD rate")
-            aligned = rate.reindex(close.index.union(rate.index)).ffill()
-            close = (close * aligned.reindex(close.index)).dropna()
+            aligned = rate.reindex(close.index.union(rate.index)).ffill().reindex(close.index)
+            close = (close * aligned).dropna()
             if len(close) < 2:
                 return None, (name, ticker, f"no overlap with {currency} rate")
             measured = "USD"
+            fx_return = float(aligned.loc[close.index[-1]] / aligned.loc[close.index[0]] - 1)
+        # An opening FX observation can arrive after the first index close. Both
+        # components must span the exact endpoints of the displayed USD series.
+        first, last = close.index[0], close.index[-1]
+        local_return = float(local_close.loc[last] / local_close.loc[first] - 1)
+        breakdown = {
+            "quote_currency": currency,
+            "local_return_pct": 100 * local_return,
+            "spot_return_pct": 100 * fx_return,
+            "interaction_pp": 100 * local_return * fx_return,
+            "fx_effect_pp": 100 * (1 + local_return) * fx_return,
+        }
         cumulative = data.np.log(close / close.shift(1)).fillna(0.0).cumsum()
         return data.Series(name=name, ticker=ticker, region=region,
                            index=cumulative.index,
                            cum_log=cumulative.to_numpy(dtype=float),
-                           currency=measured), None
+                           currency=measured, currency_breakdown=breakdown), None
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         results = list(pool.map(one, universe.items()))
@@ -447,6 +534,7 @@ def returns():
                 fx[currency] = rate
     series, failed = _fetch_parallel(universe, start, fetch_end, fx)
     items = []
+    national_benchmarks = {market: country for _, country, _, market in COUNTRY_BENCHMARKS}
     for s in series:
         values = (data.np.exp(s.cum_log) - 1.0) * 100.0
         if s.region == "Crypto":
@@ -461,9 +549,13 @@ def returns():
             business_region = "APAC"
         items.append({
             "name": s.name, "region": business_region,
+            "country_benchmark": s.name in national_benchmarks,
+            "country": national_benchmarks.get(s.name),
             "dates": [d.strftime("%Y-%m-%d") for d in s.index],
             "returns": [round(float(v), 4) for v in values],
-            "return": round(s.pct, 2), "volatility": round(s.vol, 2),
+            "return": round(s.pct, 2),
+            "volatility": round(s.vol, 2) if data.np.isfinite(s.vol) else None,
+            "currency_breakdown": s.currency_breakdown,
             "max_drawdown": round(s.max_drawdown, 2),
         })
     items.sort(key=lambda item: item["return"], reverse=True)

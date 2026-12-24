@@ -1,0 +1,23 @@
+#currencyLens { min-width: 0; }
+.fx-movers { display: flex; flex-wrap: wrap; gap: 10px; margin-block: 12px 16px; }
+.fx-movers button { flex: 1 1 160px; display: grid; text-align: left; gap: 4px; padding: 12px; background: var(--field); color: var(--ink); border: 1px solid var(--rule); cursor: pointer; }
+.fx-movers button:hover { border-color: var(--blue); }
+.fx-movers span, .fx-toolbar label, .fx-equation dt, .fx-period, .fx-coverage { color: var(--muted); font: 12px/1.4 var(--mono); }
+.fx-movers strong { font: 500 clamp(22px, 2.3vw, 32px)/1 var(--serif); }
+.fx-movers small { font: 14px/1.4 var(--serif); }
+.fx-lift strong { color: var(--green); }
+.fx-drag strong { color: var(--red); }
+.fx-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+.fx-toolbar select { min-width: 0; max-width: 100%; min-height: 42px; padding: 5px 8px; }
+.fx-equation { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); margin: 14px 0 10px; border-block: 1px solid var(--rule); }
+.fx-equation > div { padding: 12px 5px; }
+.fx-equation > div:last-child { background: var(--blue-light); }
+.fx-equation dd { color: var(--ink); font: 500 clamp(17px,2vw,26px)/1.25 var(--serif); font-variant-numeric: tabular-nums; margin: 4px 0 0; }
+.fx-note { margin: 8px 0; color: var(--ink-soft); font: 15px/1.4 var(--serif); }
+.fx-coverage { margin: 10px 0 0; }
+@media (max-width: 520px) {
+  .fx-movers { gap: 6px; }
+  .fx-movers button { flex-basis: 100px; }
+  .fx-toolbar select { width: 100%; font-size: 16px; }
+  .fx-equation dt { font-size: 11px; }
+}
