@@ -5,6 +5,9 @@ from unittest.mock import patch
 import macro
 import macro_calendars
 import macro_events
+import macro_national
+import macro_world
+from market_countries import COUNTRY_BENCHMARKS
 import macro_sources as sources
 import webapp
 
@@ -123,6 +126,59 @@ class MacroTests(TestCase):
         self.assertIsNone(euro["scheduled_at"])
         us = macro_calendars.ical_schedule(events[1][0], "")
         self.assertEqual(us["scheduled_at"], "2027-01-08T08:30:00-05:00")
+
+    def test_all_dashboard_countries_appear_in_grouped_release_selector(self):
+        countries = {name for _, name, _, _ in COUNTRY_BENCHMARKS}
+        self.assertEqual({area["name"] for area in macro.AREAS.values()}, countries | {"Eurozone"})
+        page = webapp.app.test_client().get("/")
+        self.assertEqual(page.status_code, 200)
+        for key in ("chn", "jpn", "ind", "gbr"):
+            self.assertIn(f'<option value="{key}">', page.get_data(as_text=True))
+        self.assertIn('<optgroup label="Asia Pacific">', page.get_data(as_text=True))
+
+    def test_imf_schedule_keeps_month_boundary_and_nonexact_dates(self):
+        months = [None] * 13
+        months[12] = {"Day": "1, 25", "Period": "Oct/26, Nov/26"}
+        months[1] = {"Day": "28-29", "Period": "Dec/26"}
+        months[2] = {"Day": "NLT 25", "Period": "Jan/27"}
+        rows = [{"CategoryCode": "UEM00", "MonthValues": months}]
+        result = macro_national.imf_events(rows, "https://dsbb.imf.org/", "2026-12")["jobs"]
+        self.assertEqual([(entry["date"], entry["period"]) for entry in result],
+                         [("2026-12-01", "2026-10"), ("2026-12-25", "2026-11"),
+                          ("2027-01-28", "2026-12"), ("2027-02-25", "2027-01")])
+        self.assertEqual(result[-2]["date_basis"], "range")
+        self.assertEqual(result[-2]["end_date"], "2027-01-29")
+        self.assertEqual(result[-1]["date_basis"], "deadline")
+
+    def test_market_reaction_requires_release_date_for_the_same_period(self):
+        points = {"2026-11": 4.2, "2026-10": 4.1, "2026-09": 4.3}
+        invalid = {**macro_calendars.scheduled("2026-12-01", "", period="2026-11"),
+                   "date_basis": "deadline"}
+        valid = macro_calendars.scheduled("2026-11-20", "", period="2026-10")
+        records, _, latest = macro_world.series_from_calendar(points, [invalid, valid], "", "OECD")
+        self.assertEqual([(event["period"], event["date"]) for event in records], [("2026-10", "2026-11-20")])
+        self.assertEqual(latest["period"], "2026-11")
+
+    def test_japan_gdp_archive_preserves_quarter_and_units(self):
+        points = macro_national.japan_gdp_numbers("Quarter,Real GDP\n2026/ 1- 3.,0.5\n4- 6.,0.6\n7- 9.,-0.2\n")
+        self.assertEqual(points, {"2026 Q1": 0.5, "2026 Q2": 0.6, "2026 Q3": -0.2})
+
+    def test_effective_policy_date_uses_the_first_close_on_that_date(self):
+        now = datetime(2026, 12, 22, tzinfo=timezone.utc)
+        event = {"date": "2026-12-18", "window_basis": "effective"}
+        moves = macro.reaction_window("gbr", event, {"2026-12-17": 100, "2026-12-18": 101, "2026-12-21": 108}, now)
+        self.assertEqual(moves, {"start": "2026-12-17", "end": "2026-12-18", "change": 1.0})
+
+    def test_euro_member_rate_uses_ecb_and_preserves_own_equity_benchmark(self):
+        release = sources.release("2026-12-17", 2.75, "Policy decision", "", "2026-12-17")
+        with patch.object(macro, "_cache", {}), patch.object(macro_calendars, "calendar_entries", return_value=[]), patch.object(
+            macro_events, "rate_releases", return_value=([release], None, None),
+        ) as reader:
+            data = macro.release_panel("deu", "rates")
+        reader.assert_called_once_with("euro")
+        self.assertEqual(data["publisher"], "European Central Bank")
+        self.assertEqual(data["benchmark"], "DAX 40")
+        self.assertEqual(data["releases"][0]["value"], 2.75)
 
     def test_unsupported_release_type_is_rejected(self):
         result = webapp.app.test_client().get("/api/macro/releases?area=us&kind=forecast")

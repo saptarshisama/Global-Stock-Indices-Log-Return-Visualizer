@@ -40,13 +40,15 @@
     (unit === "%" ? "%" : " " + unit);
   const direction = value => value > 0 ? "positive" : value < 0 ? "negative" : "";
 
-  function utcClock(stamp) {
-    return new Date(stamp).toLocaleTimeString("en-GB", {hour: "2-digit", minute: "2-digit", timeZone: "UTC"}) + " UTC";
+  function releaseClock(stamp, zone) {
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone: zone || "UTC", hour: "2-digit", minute: "2-digit", timeZoneName: "short"
+    }).format(new Date(stamp));
   }
 
-  function publication(event) {
+  function publication(event, region) {
     if (!event.published_at) return event.date + " · time unavailable";
-    return event.date + " · " + utcClock(event.published_at) +
+    return event.date + " · " + releaseClock(event.published_at, region.zone) +
       (event.time_basis === "scheduled" ? " (scheduled)" : "");
   }
 
@@ -106,24 +108,28 @@
     const request = new AbortController();
     reactionRequest = request;
     host.setAttribute("aria-busy", "true");
-    host.replaceChildren(el("p", "Loading " + region.benchmark + " closes…", "macro-note"));
+    host.replaceChildren(el("p", "Loading market moves…", "macro-note"));
     try {
       const query = new URLSearchParams({area: region.area, kind: region.kind, date: event.date});
       const result = await read("/api/macro/reaction?" + query, request.signal);
       if (request.signal.aborted) return;
       const {observation, benchmark} = result;
       const heading = el("div", undefined, "macro-reaction-line");
-      heading.append(el("strong", benchmark + " · " + result.currency));
+      heading.append(el("strong", benchmark + (result.currency ? " · " + result.currency : "")));
       if (observation) heading.append(el("strong", signed(observation.change, "%"), direction(observation.change)));
       host.replaceChildren(heading);
       if (observation) {
         host.append(el("p", observation.start + " → " + observation.end + " · " + result.source, "macro-note"));
         const marketWindow = event.published_at
           ? "Last close before the release to first close after it."
-          : "Next trading session. The release time is unavailable.";
+          : result.method === "Effective date window"
+            ? "Close before the rate took effect to the first close on or after that date."
+            : "Next trading session. The release time is unavailable.";
         host.append(el("p", marketWindow + (result.stale ? " Showing the last available check." : ""), "macro-note"));
       } else {
-        host.append(el("p", "A complete pair of market closes is unavailable for this release.", "macro-note"));
+        host.append(el("p", result.benchmark_available === false
+          ? "Daily history for this equity benchmark is unavailable."
+          : "A complete pair of market closes is unavailable for this release.", "macro-note"));
       }
       for (const item of result.secondary || []) {
         const line = el("div", undefined, "macro-reaction-line macro-secondary-move");
@@ -155,13 +161,17 @@
     const upcoming = region.next_event;
     if (upcoming) {
       const releaseLabel = region.kind === "gdp" ? "GDP" : region.label.toLowerCase();
-      calendar.append(el("span", "Next " + releaseLabel + " · " + upcoming.date +
-        (upcoming.scheduled_at ? " · " + utcClock(upcoming.scheduled_at) : "") +
-        (upcoming.saved ? " · saved schedule" : "") + " · "));
+      const when = upcoming.date_basis === "deadline" ? "by " + upcoming.date :
+        upcoming.date_basis === "range" ? upcoming.date + " to " + upcoming.end_date : upcoming.date;
+      calendar.append(el("span", "Next " + releaseLabel + " · " + when +
+        (upcoming.scheduled_at ? " · " + releaseClock(upcoming.scheduled_at, region.zone) : "") +
+        (upcoming.saved ? " · saved schedule" : "") +
+        (upcoming.provisional ? " · usual fixing day, subject to holidays" : "") + " · "));
     } else {
       calendar.append(el("span", "Next date unconfirmed · "));
     }
-    calendar.append(link("Official release calendar", upcoming?.calendar || region.calendar));
+    calendar.append(link(region.kind === "rates" && !upcoming && region.calendar.includes("data.bis.org")
+      ? "Official policy rate source" : "Official release calendar", upcoming?.calendar || region.calendar));
     releases.replaceChildren(el("p", region.basis, "macro-note"));
     const latestData = region.dataset_latest;
     if (!region.releases.length) {
@@ -171,12 +181,15 @@
           el("span", " · " + latestData.period + " " + printValue(region, latestData.value)));
         releases.append(line);
       }
-      releases.append(el("p", "Official release data is temporarily unavailable.", "macro-note"), calendar);
+      const message = region.coverage_note || (latestData?.value != null
+        ? "A publication date could not be verified for this reading. Market moves require a dated release."
+        : "An official reading is unavailable.");
+      releases.append(el("p", message, "macro-note"), calendar);
       return;
     }
     if (region.stale) releases.append(el("p", "Showing the last successful release check.", "macro-note"));
     const newest = region.releases[0];
-    if (latestData?.value != null && (latestData.period !== newest.period || latestData.value !== newest.value)) {
+    if (latestData?.value != null && (latestData.always_show || latestData.period !== newest.period || latestData.value !== newest.value)) {
       const {period, value} = latestData;
       const latest = el("p", undefined, "macro-note");
       latest.append(link("Latest official series", latestData.url), el("span", " · " + period + " " +
@@ -196,12 +209,12 @@
       activeRelease = region.area + event.date;
       const print = el("div", undefined, "macro-print");
       const label = region.kind === "rates" ? region.label : event.period + " " + region.label;
-      print.append(el("span", label), el("strong", printValue(region, event.value, event.range_low)));
-      const info = el("p", publication(event) + " · ", "macro-note");
+      print.append(el("span", label), el("strong", event.display_value || printValue(region, event.value, event.range_low)));
+      const info = el("p", publication(event, region) + " · ", "macro-note");
       info.append(link(event.publisher || region.publisher, event.url));
       details.replaceChildren(print, info);
-      if (event.stage === "Latest BLS series") {
-        details.append(el("p", "Latest BLS series values may include revisions since the release.", "macro-note"));
+      if (event.stage === "Latest BLS series" || event.series_current) {
+        details.append(el("p", "Series values may include revisions since the release.", "macro-note"));
       }
       if (event.policy_change_bp != null) {
         details.append(el("p", event.policy_change_bp === 0 ? "Rate held" :

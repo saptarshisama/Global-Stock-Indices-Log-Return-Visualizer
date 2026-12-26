@@ -33,7 +33,7 @@ ATOM = "{http://www.w3.org/2005/Atom}"
 MS_DATA = "{http://schemas.microsoft.com/ado/2007/08/dataservices}"
 
 
-def download(url, *, headers=None):
+def download(url, *, headers=None, encoding=None):
     if headers is None:
         headers = {"User-Agent": "MarketReturnsDashboard/1.0"}
     request = Request(url, headers=headers)
@@ -41,7 +41,7 @@ def download(url, *, headers=None):
         content = response.read(2_000_001)
         if len(content) > 2_000_000:
             raise ValueError("Unexpected upstream response size")
-        return content.decode(response.headers.get_content_charset() or "utf-8-sig")
+        return content.decode(encoding or response.headers.get_content_charset() or "utf-8-sig")
 
 
 def plain_text(markup):

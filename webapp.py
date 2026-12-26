@@ -14,7 +14,8 @@ from urllib.request import Request, urlopen
 from flask import Flask, jsonify, render_template, request
 
 import index_comparison as data
-from macro import macro_bp
+from macro import AREAS, macro_bp
+from market_countries import COUNTRY_BENCHMARKS
 from sectors import SECTOR_COVERAGE, sectors_bp
 
 app = Flask(__name__)
@@ -24,55 +25,6 @@ _cache = {}
 _cache_lock = Lock()
 _economy_cache = {}
 _world_bank_cache = {}
-
-# One representative national equity benchmark per country. Countries whose
-# benchmark has no dependable Yahoo daily history still appear in economic and
-# trade coverage, but are not included in the monthly market-return leaderboard.
-COUNTRY_BENCHMARKS = [
-    ("USA", "United States", "namer", "S&P 500 (USA)"),
-    ("CAN", "Canada", "namer", "TSX Composite (Canada)"),
-    ("BRA", "Brazil", "latam", "Bovespa (Brazil)"),
-    ("MEX", "Mexico", "latam", "IPC (Mexico)"),
-    ("DEU", "Germany", "emea", "DAX 40 (Germany)"),
-    ("GBR", "United Kingdom", "emea", "FTSE 100 (UK)"),
-    ("FRA", "France", "emea", "CAC 40 (France)"),
-    ("CHE", "Switzerland", "emea", "SMI (Switzerland)"),
-    ("ESP", "Spain", "emea", "IBEX 35 (Spain)"),
-    ("ITA", "Italy", "emea", "FTSE MIB (Italy)"),
-    ("NLD", "Netherlands", "emea", "AEX (Netherlands)"),
-    ("BEL", "Belgium", "emea", "BEL 20 (Belgium)"),
-    ("SWE", "Sweden", "emea", "OMX Stockholm 30 (Sweden)"),
-    ("DNK", "Denmark", "emea", "OMX Copenhagen 25 (Denmark)"),
-    ("FIN", "Finland", "emea", "OMX Helsinki 25 (Finland)"),
-    ("AUT", "Austria", "emea", "ATX (Austria)"),
-    ("PRT", "Portugal", "emea", "PSI (Portugal)"),
-    ("GRC", "Greece", "emea", "Athex Composite (Greece)"),
-    ("TUR", "Türkiye", "emea", "BIST 100 (Turkey)"),
-    ("ISR", "Israel", "emea", "TA-125 (Israel)"),
-    ("ZAF", "South Africa", "emea", "JSE Top 40 (South Africa)"),
-    ("NOR", "Norway", "emea", "Oslo Børs Benchmark Index (Norway)"),
-    ("POL", "Poland", "emea", "WIG 20 (Poland)"),
-    ("SAU", "Saudi Arabia", "emea", "Tadawul All Share Index (Saudi Arabia)"),
-    ("ARE", "United Arab Emirates", "emea", "ADX General / DFM General (UAE)"),
-    ("JPN", "Japan", "apac", "Nikkei 225 (Japan)"),
-    ("CHN", "China", "apac", "SSE Composite (China)"),
-    ("HKG", "Hong Kong", "apac", "Hang Seng (Hong Kong)"),
-    ("IND", "India", "apac", "Nifty 50 (India)"),
-    ("KOR", "South Korea", "apac", "KOSPI (South Korea)"),
-    ("TWN", "Taiwan", "apac", "TAIEX (Taiwan)"),
-    ("SGP", "Singapore", "apac", "STI (Singapore)"),
-    ("IDN", "Indonesia", "apac", "Jakarta Composite (Indonesia)"),
-    ("MYS", "Malaysia", "apac", "FTSE Bursa KLCI (Malaysia)"),
-    ("AUS", "Australia", "apac", "ASX 200 (Australia)"),
-    ("NZL", "New Zealand", "apac", "NZX 50 (New Zealand)"),
-    ("THA", "Thailand", "apac", "SET Index (Thailand)"),
-    ("PHL", "Philippines", "apac", "PSEi (Philippines)"),
-    ("VNM", "Vietnam", "apac", "VN-Index (Vietnam)"),
-    ("CHL", "Chile", "latam", "S&P IPSA (Chile)"),
-    ("COL", "Colombia", "latam", "COLCAP (Colombia)"),
-    ("PER", "Peru", "latam", "S&P/BVL Peru General (Peru)"),
-    ("ARG", "Argentina", "latam", "S&P Merval (Argentina)"),
-]
 
 WB_INDICATORS = (
     "NY.GDP.MKTP.CD",       # GDP, current US$
@@ -512,7 +464,7 @@ def _markets(region):
 
 @app.get("/")
 def home():
-    return render_template("index.html", sector_coverage=SECTOR_COVERAGE)
+    return render_template("index.html", sector_coverage=SECTOR_COVERAGE, macro_areas=AREAS)
 
 
 @app.get("/api/returns")

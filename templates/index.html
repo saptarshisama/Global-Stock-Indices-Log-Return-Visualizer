@@ -118,9 +118,16 @@
             <div class="macro-release-controls">
               <label for="macroArea">Economy</label>
               <select id="macroArea">
-                <option value="us">United States</option>
-                <option value="euro">Eurozone</option>
-                <option value="tw">Taiwan</option>
+                {% for key, area in macro_areas.items() if not area.get("group") %}
+                <option value="{{ key }}">{{ area.name }}</option>
+                {% endfor %}
+                {% for group, markets in macro_areas.items()|selectattr("1.group", "defined")|groupby("1.group") %}
+                <optgroup label="{{ group }}">
+                  {% for key, area in markets %}
+                  <option value="{{ key }}">{{ area.name }}</option>
+                  {% endfor %}
+                </optgroup>
+                {% endfor %}
               </select>
               <label for="macroKind">Release</label>
               <select id="macroKind">

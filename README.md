@@ -33,8 +33,10 @@ New Zealand's sector view shows gross total returns from the exchange's broad S&
 
 ### Macro watch
 
-**Release & reaction** covers GDP, inflation, jobs and policy decisions for the
-U.S., eurozone and Taiwan. Choose an economy and release to see the next
+**Release & reaction** covers GDP, inflation, jobs and monetary policy for the
+dashboard's 43 economies and the eurozone. China, Japan, India, the UK, Canada,
+Australia and New Zealand use national publishers for key releases. Choose an
+economy and release to see the next
 official date, recent readings and the associated equity, currency or yield
 moves. GDP and other releases check for updates every 15 minutes while the app
 has traffic. Upcoming dates refresh hourly. When the BLS calendar download is
@@ -45,6 +47,28 @@ unavailable, the app labels dates from the saved official schedule.
 | U.S. | [BEA releases](https://www.bea.gov/news/schedule) | [BLS public API](https://www.bls.gov/developers/) for headline CPI, nonfarm payrolls and unemployment | [Federal Reserve statements and calendar](https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm) for the federal funds target range |
 | Eurozone | [Eurostat indicators and calendar](https://ec.europa.eu/eurostat/news/euro-indicators/release-calendar) | [Eurostat statistics API](https://ec.europa.eu/eurostat/web/user-guides/data-browser/api-data-access/api-introduction) and releases for headline HICP and unemployment | [ECB monetary policy decisions](https://www.ecb.europa.eu/press/govcdec/mopo/html/index.en.html) for the deposit facility rate |
 | Taiwan | [DGBAS publications and calendar](https://eng.stat.gov.tw/News_NoticeCalendar_EN.aspx) | DGBAS public releases for headline CPI and seasonally adjusted unemployment | [Central Bank of the Republic of China (Taiwan) releases](https://www.cbc.gov.tw/en/lp-448-2.html) for the discount rate |
+| China | [National Bureau of Statistics](https://www.stats.gov.cn/english/PressRelease/ReleaseCalendar/) and [State Council statistics archive](https://english.www.gov.cn/archive/statistics/) | National CPI and urban surveyed unemployment in the official statistics archive | [National Interbank Funding Center](https://www.chinamoney.org.cn/english/bmklpr/) one- and five-year loan prime rate fixings |
+| Japan | [Cabinet Office quarterly GDP archive](https://www.esri.cao.go.jp/en/sna/data/sokuhou/files/toukei_top.html) | [Statistics Bureau CPI](https://www.stat.go.jp/english/data/cpi/1582.htm) and [Labour Force Survey](https://www.stat.go.jp/english/data/roudou/1543.htm) | [Bank of Japan meetings](https://www.boj.or.jp/en/mopo/mpmsche_minu/) and BIS policy rates |
+| India | [MoSPI releases via the Press Information Bureau](https://www.pib.gov.in/AllRelease.aspx?lang=1&reg=3) | Headline CPI and the Periodic Labour Force Survey from MoSPI | [Reserve Bank of India announcements](https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx) |
+| United Kingdom | [ONS quarterly GDP series](https://www.ons.gov.uk/economy/grossdomesticproductgdp/timeseries/ihyq/ukea) | ONS headline CPI and rolling three-month unemployment | [Bank of England decision calendar](https://www.bankofengland.co.uk/monetary-policy/upcoming-mpc-dates/) and BIS Bank Rate records |
+
+The broader coverage uses the [IMF's official country release calendars](https://dsbb.imf.org/),
+[OECD](https://www.oecd.org/en/data/insights/data-explainers/2024/09/api.html),
+[Eurostat](https://ec.europa.eu/eurostat/web/user-guides/data-browser/api-data-access/api-introduction),
+the [World Bank Global Economic Monitor](https://datacatalog.worldbank.org/search/dataset/0037798/global-economic-monitor),
+[ILOSTAT](https://ilostat.ilo.org/data/) and [BIS](https://data.bis.org/topics/CBPOL).
+Eurozone member economies use the ECB decision and their own national market
+benchmark. Singapore shows the MAS exchange-rate policy statement. Where a
+benchmark lacks a dependable feed, explicitly marked country ETF proxies are used
+where available.
+
+The calendar can show exact dates, ranges and deadlines. A series reading gets
+a reaction only when a published date matches its reporting period. Where the BIS
+provides a rate change with an effective date alone, the app labels the effective-date
+window. Coverage varies by country and series, and the app identifies unpublished
+dates or missing readings. Saved official snapshots carry the original publication date when a publisher's live endpoint cannot be read.
+China’s first 2027 GDP, CPI and jobs release dates were still
+unconfirmed in the official calendars at rollout.
 
 U.S. inflation and jobs figures come from the latest BLS series and may include
 revisions. When the BLS API is unavailable, the app uses the same series from the

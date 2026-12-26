@@ -13,6 +13,8 @@ from flask import Blueprint, jsonify, request
 from index_comparison import _close_series
 import macro_calendars as calendars
 import macro_events as events
+import macro_national as national
+import macro_world as world
 import macro_sources as source
 
 
@@ -40,6 +42,8 @@ AREAS = {
         "zone": "Asia/Taipei", "close": time(13, 30),
     },
 }
+CORE_AREAS = tuple(AREAS)
+AREAS.update(world.regional_markets())
 RELEASE_READERS = {"us": source.us_releases, "euro": source.euro_releases, "tw": source.taiwan_releases}
 RELEASE_KINDS = {
     "gdp": "GDP", "inflation": "Inflation", "jobs": "Jobs", "rates": "Rate decision",
@@ -91,6 +95,11 @@ def cached(key, seconds, reader):
 
 
 def event_calendar(area, kind):
+    if area not in CORE_AREAS:
+        code = AREAS[area]["code"]
+        if kind == "rates" and code in world.EURO_MEMBERS:
+            return calendars.ECB_CAL
+        return national.schedule_url(code, kind)
     if kind == "rates":
         return {"us": calendars.FED_CAL, "euro": calendars.ECB_CAL, "tw": calendars.CBC_NEWS}[area]
     if area == "us":
@@ -98,7 +107,88 @@ def event_calendar(area, kind):
     return calendars.EURO_CAL if area == "euro" else calendars.TAIWAN_CAL
 
 
-def release_reader(area, kind):
+def new_release_details(code, kind):
+    source_names = {"GBR": "Office for National Statistics", "JPN": "Statistics Bureau of Japan",
+                    "CHN": "National Bureau of Statistics of China", "IND": "India NSO / MoSPI",
+                    "CAN": "Statistics Canada", "NZL": "Stats NZ", "AUS": "Australian Bureau of Statistics"}
+    if kind == "rates":
+        if code in world.EURO_MEMBERS:
+            return RELEASE_DETAILS["rates"]["euro"]
+        return {
+            "GBR": ("Bank Rate", "Bank of England", "%"),
+            "CHN": ("One-year loan prime rate fixing", "National Interbank Funding Center", "%"),
+            "JPN": ("Uncollateralized overnight call rate target", "Bank of Japan", "%"),
+            "IND": ("Policy repo rate", "Reserve Bank of India", "%"),
+            "SGP": ("Singapore dollar policy band", "Monetary Authority of Singapore", "%"),
+            "ARE": ("Overnight Deposit Facility base rate", "Central Bank of the UAE", "%"),
+        }.get(code, ("Central bank policy rate", "BIS", "%"))
+    publisher = source_names.get(code, "Eurostat" if code in world.EURO_MEMBERS else "OECD")
+    if kind == "gdp":
+        if code == "JPN":
+            publisher = "Economic and Social Research Institute, Cabinet Office"
+        basis = "Real GDP · year over year" if code in ("CHN", "IND") else "Real GDP · quarter over quarter"
+    elif kind == "inflation":
+        basis = "Headline HICP · year over year" if code in world.EURO_MEMBERS else "Headline CPI · year over year"
+    else:
+        basis = {"CHN": "Surveyed urban unemployment rate", "IND": "Unemployment rate · current weekly status",
+                 "GBR": "Unemployment rate · seasonally adjusted, three-month average",
+                 "MYS": "Unemployment rate", "IDN": "Unemployment rate"}.get(
+                     code, "Unemployment rate · seasonally adjusted")
+    return basis, publisher, "%"
+
+
+def release_reader(area, kind, schedule):
+    if area not in CORE_AREAS:
+        code = AREAS[area]["code"]
+        if kind == "rates" and code in world.EURO_MEMBERS:
+            return events.rate_releases("euro")
+        try:
+            specific = national.national_release(code, kind)
+        except world.SOURCE_ERRORS:
+            if code in ("GBR", "JPN", "CHN", "IND", "NZL"):
+                raise
+            specific = None
+        if specific and (specific[0] or specific[2]):
+            return specific
+        if kind == "rates":
+            return world.bis_policy(code, schedule)
+        if code in ("CHN", "IND"):
+            # A harmonized quarterly estimate or unemployment series has a different basis here.
+            return [], None, None
+        if code in world.EURO_MEMBERS:
+            points, dataset = world.euro_country_series(code, kind)
+            return world.series_from_calendar(points, schedule,
+                "https://ec.europa.eu/eurostat/databrowser/view/" + dataset + "/default/table", "Eurostat")
+        data_sources = {
+            "gdp": [(lambda: world.oecd_series(code, kind), world.OECD_DOC, "OECD", None),
+                    (lambda: world.gem_series(code, kind), world.WORLD_BANK_GEM, "World Bank", None)],
+            "inflation": [(lambda: world.prices_bis(code), "https://data.bis.org/topics/CPI", "BIS", None),
+                          (lambda: world.gem_series(code, kind), world.WORLD_BANK_GEM, "World Bank", None)],
+            "jobs": [(lambda: world.oecd_series(code, kind), world.OECD_DOC, "OECD", None),
+                     (lambda: world.gem_series(code, kind), world.WORLD_BANK_GEM, "World Bank", None),
+                     (lambda: world.labour_ilo(code, schedule), "https://ilostat.ilo.org/data/", "ILOSTAT",
+                      "Unemployment rate · national survey")],
+        }[kind]
+        available = []
+        exact_periods = {event.get("period") for event in schedule if not event.get("date_basis") and event["date"] <= date.today().isoformat()}
+        for reader, url, publisher, basis in data_sources:
+            try:
+                points = reader()
+            except world.SOURCE_ERRORS:
+                continue
+            if points:
+                # Prefer the latest available observation. Prefer an exact dated match on ties.
+                period = max(points)
+                available.append((period, period in exact_periods, points, url, publisher, basis))
+                if period in exact_periods:
+                    break
+        if not available:
+            return [], None, None
+        _, _, points, url, publisher, basis = max(available, key=lambda result: result[:2])
+        records, upcoming, latest = world.series_from_calendar(points, schedule, url, publisher)
+        for record in records:
+            record.update(basis=basis)
+        return records, upcoming, {**latest, "publisher": publisher, "basis": basis}
     if kind == "gdp":
         return RELEASE_READERS[area]()
     if kind == "rates":
@@ -109,45 +199,67 @@ def release_reader(area, kind):
 def release_panel(area, kind="gdp"):
     config = AREAS[area]
     label = RELEASE_KINDS[kind]
+    if kind == "rates" and area == "sgp":
+        label = "Policy decision"
+    elif kind == "rates" and area == "chn":
+        label = "Lending rate fixing"
     basis, publisher, unit = RELEASE_DETAILS.get(kind, {}).get(
-        area, (config["basis"], config["publisher"], "%"))
-    result, checked, stale = cached(f"release-{area}-{kind}", 900, lambda: release_reader(area, kind))
-    releases, upcoming, latest = result if result else ([], None, None)
+        area, (config.get("basis"), config.get("publisher"), "%"))
     calendar = event_calendar(area, kind)
     schedule = []
-    if area != "us" or kind != "gdp":
+    if area not in CORE_AREAS:
+        code = config["code"]
+        basis, publisher, unit = new_release_details(code, kind)
+        calendar_reader = (lambda: calendars.calendar_entries("euro", "rates")) if (
+            kind == "rates" and code in world.EURO_MEMBERS) else lambda: national.economic_schedule(code, kind)
+        # An empty official schedule can mean no date is published. Cache that result too.
+        schedules, _when, _stale = cached(f"schedule-{area}-{kind}", 3600, lambda: (calendar_reader(),))
+        schedule = schedules[0] if schedules else []
+    elif area != "us" or kind != "gdp":
         schedule, _when, _stale = cached(f"schedule-{area}-{kind}", 3600,
                                        lambda: calendars.calendar_entries(area, kind))
     schedule = schedule or []
+    result, checked, stale = cached(f"release-{area}-{kind}", 900, lambda: release_reader(area, kind, schedule))
+    releases, upcoming, latest = result if result else ([], None, None)
     if upcoming:
-        schedule = [*schedule, calendars.scheduled(upcoming, calendar)]
+        if area == "chn" and kind == "rates":
+            schedule = [*schedule, {**calendars.scheduled(upcoming, calendar, "09:00", "Asia/Shanghai"),
+                                     "provisional": True}]
+        else:
+            schedule = [*schedule, calendars.scheduled(upcoming, calendar)]
     now = datetime.now(ZoneInfo(config["zone"]))
-    future = [event for event in schedule if event["date"] >= now.date().isoformat()
+    future = [event for event in schedule if event.get("end_date", event["date"]) >= now.date().isoformat()
               and (not event["scheduled_at"] or datetime.fromisoformat(event["scheduled_at"]) >= now)]
-    next_event = min(future, key=lambda event: event["date"], default=None)
+    next_event = min(future, key=lambda event: (event["date"], not bool(event["scheduled_at"])), default=None)
     ordered = sorted(releases, key=lambda event: event["date"], reverse=True)
     with_revisions = []
     for index, event in enumerate(ordered):
         prior = next((item for item in ordered[index + 1:] if item["period"] == event["period"]), None)
         older = ordered[index + 1] if index + 1 < len(ordered) else None
-        if area == "tw" and event["published_at"] is None:
+        if (area == "tw" or area not in CORE_AREAS) and event["published_at"] is None:
             schedule_match = next((entry for entry in schedule if entry["date"] == event["date"]
-                                   and entry["scheduled_at"]), None)
+                                   and entry["scheduled_at"] and event.get("window_basis") != "effective"), None)
             if schedule_match:
                 event = {**event, "published_at": schedule_match["scheduled_at"], "time_basis": "scheduled"}
         policy_change = event.get("announced_move_bp")
-        if kind == "rates" and policy_change is None and older:
+        if kind == "rates" and policy_change is None and older and event["value"] is not None and older["value"] is not None:
             policy_change = round((event["value"] - older["value"]) * 100, 2)
         with_revisions.append({
             **event,
-            "prior_print": prior["value"] if prior else None,
+            "prior_print": prior["value"] if prior and event["value"] is not None else None,
             "prior_print_date": prior["date"] if prior else None,
             "policy_change_bp": policy_change,
         })
+    if latest and latest.get("basis"):
+        basis = latest["basis"]
+    if latest and latest.get("publisher"):
+        publisher = latest["publisher"]
     return {
         "area": area, "kind": kind, "label": label, "unit": unit, "country": config["name"],
         "basis": basis, "publisher": publisher, "calendar": calendar,
-        "benchmark": config["market"], "checked_at": checked, "stale": stale,
+        "benchmark": config["market"], "zone": config["zone"], "checked_at": checked, "stale": stale,
+        "coverage_note": ("The MAS sets policy through the Singapore dollar exchange-rate band."
+                          if area == "sgp" and kind == "rates" else None),
         "upcoming": next_event["date"] if next_event else None, "next_event": next_event,
         "dataset_latest": latest, "releases": with_revisions,
     }
@@ -159,7 +271,7 @@ def releases():
     kind = request.args.get("kind", "gdp")
     if kind not in RELEASE_KINDS or (area and area not in AREAS):
         return jsonify(error="Choose a supported economy and release type."), 400
-    regions = [release_panel(area, kind)] if area else list(_pool.map(lambda key: release_panel(key, kind), AREAS))
+    regions = [release_panel(area, kind)] if area else list(_pool.map(lambda key: release_panel(key, kind), CORE_AREAS))
     return jsonify(areas=regions)
 
 
@@ -182,12 +294,13 @@ def yahoo_points(ticker, start, end):
 def equity_points(area, start, end):
     if area == "tw":
         return month_points(source.twse_points, start, end)
-    return yahoo_points(AREAS[area]["ticker"], start, end)
+    ticker = AREAS[area]["ticker"]
+    return yahoo_points(ticker, start, end) if ticker else {}
 
 
 def close_time(area, day):
     config = AREAS[area]
-    return datetime.combine(date.fromisoformat(day), config["close"], ZoneInfo(config["zone"]))
+    return datetime.combine(date.fromisoformat(day), config["close"], ZoneInfo(config.get("market_zone", config["zone"])))
 
 
 def reaction_window(area, release, observations, now, clock=None, basis="relative"):
@@ -199,6 +312,9 @@ def reaction_window(area, release, observations, now, clock=None, basis="relativ
         release_time = datetime.fromisoformat(published)
         before = [(day, level) for day, level in closes if clock(day) < release_time]
         after = [(day, level) for day, level in closes if clock(day) > release_time]
+    elif release.get("window_basis") == "effective":
+        before = [(day, level) for day, level in closes if day < release["date"]]
+        after = [(day, level) for day, level in closes if day >= release["date"]]
     else:
         before = [(day, level) for day, level in closes if day <= release["date"]]
         after = [(day, level) for day, level in closes if day > release["date"]]
@@ -227,7 +343,22 @@ def reaction_markets(area, event, start, end, ttl):
     }
     observations = []
     now = datetime.now(timezone.utc)
-    for label, unit, publisher, clock, reader in instruments[area]:
+    if area not in instruments:
+        currency = AREAS[area].get("fx")
+        if currency in {"EUR", "CAD", "BRL", "MXN", "GBP", "CHF", "SEK", "DKK", "TRY", "ILS", "ZAR", "NOK",
+                        "PLN", "JPY", "CNY", "HKD", "INR", "KRW", "SGD", "IDR", "MYR", "AUD", "NZD", "THB", "PHP"}:
+            if currency == "EUR":
+                reader = lambda: source.ecb_points(start, end)
+                label = "EUR/USD"
+            else:
+                reader = lambda: source.ecb_series("EXR", f"D.{currency}.EUR.SP00.A", start, end)
+                label = f"EUR/{currency}"
+            instruments[area] = [(label, "%", "ECB reference rate", local_clock("Europe/Berlin", 14, 10), reader)]
+        elif currency:
+            instruments[area] = [(f"USD/{currency}", "%", "Yahoo Finance",
+                                  local_clock("America/New_York", 17),
+                                  lambda: yahoo_points(f"{currency}=X", start, end))]
+    for label, unit, publisher, clock, reader in instruments.get(area, ()):
         points, _checked, stale = cached(f"reaction-secondary-{area}-{event['date']}", ttl, reader)
         result = reaction_window(area, event, points or {}, now, clock, unit)
         observations.append({"label": label, "unit": unit, "source": publisher, "observation": result, "stale": stale})
@@ -257,7 +388,10 @@ def reaction():
     return jsonify(
         benchmark=AREAS[area]["market"], currency=AREAS[area]["currency"],
         source="Taiwan Stock Exchange" if area == "tw" else "Yahoo Finance",
-        method="Release window" if event["published_at"] else "Next session · publication time unavailable",
+        benchmark_available=bool(AREAS[area].get("ticker")),
+        method=("Release window" if event["published_at"] else
+                "Effective date window" if event.get("window_basis") == "effective" else
+                "Next session · publication time unavailable"),
         observation=observation, stale=stale, secondary=reaction_markets(area, event, start, end, ttl),
     )
 
