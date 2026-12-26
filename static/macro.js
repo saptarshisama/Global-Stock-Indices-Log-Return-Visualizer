@@ -198,7 +198,7 @@
       const label = region.kind === "rates" ? region.label : event.period + " " + region.label;
       print.append(el("span", label), el("strong", printValue(region, event.value, event.range_low)));
       const info = el("p", publication(event) + " · ", "macro-note");
-      info.append(link(region.publisher, event.url));
+      info.append(link(event.publisher || region.publisher, event.url));
       details.replaceChildren(print, info);
       if (event.stage === "Latest BLS series") {
         details.append(el("p", "Latest BLS series values may include revisions since the release.", "macro-note"));

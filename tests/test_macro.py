@@ -98,6 +98,21 @@ class MacroTests(TestCase):
                 "the seasonally adjusted unemployment rate remained at 3.33%.")
         self.assertEqual(macro_events.taiwan_monthly_value("jobs", jobs), 3.33)
 
+    def test_us_jobs_uses_fred_when_direct_bls_is_unavailable(self):
+        csv = {
+            "PAYEMS": "observation_date,PAYEMS\n2026-10-01,159215\n2026-11-01,159209\n",
+            "UNRATE": "observation_date,UNRATE\n2026-10-01,4.1\n2026-11-01,4.0\n",
+        }
+        event = macro_calendars.scheduled("2026-12-04", "", "08:30", "America/New_York")
+        with patch.object(macro_events, "bls_series", side_effect=OSError("Unavailable")), patch.object(
+            macro_events, "download", side_effect=lambda url: csv[url.rsplit("=", 1)[-1]],
+        ), patch.object(macro_calendars, "bls_schedule", return_value={"2026-11": event}):
+            releases, _, latest = macro_events.us_statistics("jobs")
+        self.assertEqual(latest["value"], -6)
+        self.assertEqual(releases[0]["secondary"]["value"], 4)
+        self.assertEqual(releases[0]["publisher"], "U.S. Bureau of Labor Statistics via FRED")
+        self.assertEqual(releases[0]["date"], "2026-12-04")
+
     def test_calendar_preserves_date_only_and_exact_local_times(self):
         events = list(macro_calendars.ical_items(
             "BEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20270106\r\nSUMMARY:Flash estimate inflation euro area\r\n"

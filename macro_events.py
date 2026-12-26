@@ -1,6 +1,9 @@
 """Official inflation, labour market and central-bank releases."""
+import csv
 from datetime import datetime
 from email.utils import parsedate_to_datetime
+from http.client import HTTPException
+from io import StringIO
 import json
 import re
 import xml.etree.ElementTree as ET
@@ -14,6 +17,9 @@ from macro_sources import ATOM, EURO_ATOM, TAIWAN_NEWS, download, number, offici
 FED_RSS = "https://www.federalreserve.gov/feeds/press_monetary.xml"
 ECB_RSS = "https://www.ecb.europa.eu/rss/press.html"
 BLS_API = "https://api.bls.gov/publicAPI/v1/timeseries/data/"
+FRED = "https://fred.stlouisfed.org/"
+US_SERIES = {"inflation": ("CUUR0000SA0", "CPIAUCNS"), "jobs": ("CES0000000001", "PAYEMS")}
+US_SOURCE_ERRORS = (OSError, HTTPException, ValueError, KeyError, IndexError, TypeError)
 BLS_ARTICLES = {"inflation": "https://www.bls.gov/news.release/cpi.htm",
                 "jobs": "https://www.bls.gov/news.release/empsit.htm"}
 EURO_DATA = "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/"
@@ -32,8 +38,25 @@ def bls_series(identifier):
             if re.fullmatch(r"M(?:0[1-9]|1[0-2])", row["period"]) and (value := number(row["value"])) is not None}
 
 
+def fred_series(identifier):
+    data = download(FRED + "graph/fredgraph.csv?id=" + identifier)
+    rows = csv.DictReader(StringIO(data))
+    return {row["observation_date"][:7]: value for row in rows
+            if (value := number(row.get(identifier))) is not None}
+
+
 def us_statistics(kind):
-    history = bls_series("CUUR0000SA0" if kind == "inflation" else "CES0000000001")
+    bls_id, fred_id = US_SERIES[kind]
+    url = BLS_ARTICLES[kind]
+    via_fred = False
+    try:
+        history = bls_series(bls_id)
+        if not history:
+            raise ValueError("BLS series has no observations")
+    except US_SOURCE_ERRORS:
+        history = fred_series(fred_id)
+        url = FRED + "series/" + fred_id
+        via_fred = True
     lag = -12 if kind == "inflation" else -1
     values = {}
     for period, value in history.items():
@@ -47,23 +70,25 @@ def us_statistics(kind):
     unemployment = {}
     if kind == "jobs":
         try:
-            unemployment = bls_series("LNS14000000")
-        except (OSError, ValueError, KeyError):
+            unemployment = fred_series("UNRATE") if via_fred else bls_series("LNS14000000")
+        except US_SOURCE_ERRORS:
             pass
     for period in sorted(values, reverse=True):
         event = schedule.get(period)
         if not event:
             continue
-        report = release(period, values[period], "Latest BLS series", BLS_ARTICLES[kind], event["date"],
+        report = release(period, values[period], "Latest BLS series", url, event["date"],
                          event["scheduled_at"], values.get(dates.shift_month(period, -1)))
         report["time_basis"] = "scheduled"
+        if via_fred:
+            report["publisher"] = "U.S. Bureau of Labor Statistics via FRED"
         if kind == "jobs" and period in unemployment:
             report["secondary"] = {"label": "Unemployment rate", "value": unemployment[period], "unit": "%"}
         results.append(report)
         if len(results) == 3:
             break
     latest = max(values)
-    return results, None, {"period": latest, "value": values[latest], "url": BLS_ARTICLES[kind]}
+    return results, None, {"period": latest, "value": values[latest], "url": url}
 
 
 def euro_monthly_value(kind, title, summary):

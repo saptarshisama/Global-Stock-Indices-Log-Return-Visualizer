@@ -47,7 +47,8 @@ unavailable, the app labels dates from the saved official schedule.
 | Taiwan | [DGBAS publications and calendar](https://eng.stat.gov.tw/News_NoticeCalendar_EN.aspx) | DGBAS public releases for headline CPI and seasonally adjusted unemployment | [Central Bank of the Republic of China (Taiwan) releases](https://www.cbc.gov.tw/en/lp-448-2.html) for the discount rate |
 
 U.S. inflation and jobs figures come from the latest BLS series and may include
-revisions. For known publication times, reactions compare the last observation
+revisions. When the BLS API is unavailable, the app uses the same series from the
+St. Louis Fed's [FRED](https://fred.stlouisfed.org/) public CSV downloads. For known publication times, reactions compare the last observation
 before the release with the first after it. The panel identifies when it uses a
 scheduled publication time or a next-session window. Each instrument shows its
 own dates. The moves include all news in the window.
