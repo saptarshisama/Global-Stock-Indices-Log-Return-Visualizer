@@ -3,11 +3,16 @@
   const pulse = byId("macroPulse");
   const releases = byId("macroReleases");
   const area = byId("macroArea");
+  const kind = byId("macroKind");
   const refresh = byId("macroRefresh");
   const status = byId("macroStatus");
-  let areas = [];
+  const more = byId("macroMore");
+  const extended = byId("macroExtended");
   let activeRelease = "";
   let reactionRequest;
+  let releaseRequest;
+  let releaseKey = "";
+  let extendedLoaded = false;
   let loading = false;
 
   function el(tag, text, className) {
@@ -35,14 +40,17 @@
     (unit === "%" ? "%" : " " + unit);
   const direction = value => value > 0 ? "positive" : value < 0 ? "negative" : "";
 
-  function publication(event) {
-    if (!event.published_at) return event.date + " · time unavailable";
-    const published = new Date(event.published_at);
-    const time = published.toLocaleTimeString("en-GB", {hour: "2-digit", minute: "2-digit", timeZone: "UTC"});
-    return event.date + " · " + time + " UTC";
+  function utcClock(stamp) {
+    return new Date(stamp).toLocaleTimeString("en-GB", {hour: "2-digit", minute: "2-digit", timeZone: "UTC"}) + " UTC";
   }
 
-  function showPulse(data) {
+  function publication(event) {
+    if (!event.published_at) return event.date + " · time unavailable";
+    return event.date + " · " + utcClock(event.published_at) +
+      (event.time_basis === "scheduled" ? " (scheduled)" : "");
+  }
+
+  function showPulse(data, host = pulse) {
     const table = el("table", undefined, "macro-pulse");
     table.setAttribute("aria-label", "Latest daily market observations");
     const header = table.createTHead().insertRow();
@@ -73,19 +81,24 @@
         row.insertBefore(title, value);
         const move = row.insertCell();
         move.append(el("strong", signed(quote.change, quote.change_unit), direction(quote.change)));
+        if (quote.five_change != null) {
+          const lastFive = el("small", "5 obs " + signed(quote.five_change, quote.change_unit));
+          lastFive.title = quote.five_date + " to " + quote.date;
+          move.append(lastFive);
+        }
       }
     }
-    pulse.replaceChildren();
-    const together = [...equityWindows.values()].find(quotes => quotes.length >= 2);
+    host.replaceChildren();
+    const together = host === pulse && [...equityWindows.values()].find(quotes => quotes.length >= 2);
     if (together) {
       const higher = together.filter(quote => quote.change > 0).length;
       const lower = together.filter(quote => quote.change < 0).length;
       const flat = together.length - higher - lower;
-      pulse.append(el("p", `Equities through ${together[0].date} · ${higher} up, ${lower} down` +
+      host.append(el("p", `Equities through ${together[0].date} · ${higher} up, ${lower} down` +
         (flat ? `, ${flat} unchanged` : ""), "macro-note"));
     }
-    if (rows.rows.length) pulse.append(table);
-    if (unavailable.length) pulse.append(el("p", "Unavailable: " + unavailable.join(", "), "macro-note"));
+    if (rows.rows.length) host.append(table);
+    if (unavailable.length) host.append(el("p", "Unavailable: " + unavailable.join(", "), "macro-note"));
   }
 
   async function showReaction(host, region, event) {
@@ -95,7 +108,7 @@
     host.setAttribute("aria-busy", "true");
     host.replaceChildren(el("p", "Loading " + region.benchmark + " closes…", "macro-note"));
     try {
-      const query = new URLSearchParams({area: region.area, date: event.date});
+      const query = new URLSearchParams({area: region.area, kind: region.kind, date: event.date});
       const result = await read("/api/macro/reaction?" + query, request.signal);
       if (request.signal.aborted) return;
       const {observation, benchmark} = result;
@@ -105,12 +118,24 @@
       host.replaceChildren(heading);
       if (observation) {
         host.append(el("p", observation.start + " → " + observation.end + " · " + result.source, "macro-note"));
-        const window = event.published_at
+        const marketWindow = event.published_at
           ? "Last close before the release to first close after it."
           : "Next trading session. The release time is unavailable.";
-        host.append(el("p", window + (result.stale ? " Showing the last available check." : ""), "macro-note"));
+        host.append(el("p", marketWindow + (result.stale ? " Showing the last available check." : ""), "macro-note"));
       } else {
         host.append(el("p", "A complete pair of market closes is unavailable for this release.", "macro-note"));
+      }
+      for (const item of result.secondary || []) {
+        const line = el("div", undefined, "macro-reaction-line macro-secondary-move");
+        line.append(el("strong", item.label));
+        if (item.observation) {
+          const move = item.observation;
+          line.append(el("strong", signed(move.change, item.unit), direction(move.change)));
+          host.append(line, el("p", move.start + " → " + move.end + " · " + item.source +
+            (item.stale ? " · last available check" : ""), "macro-note"));
+        } else {
+          host.append(line, el("p", "Observations around this release are unavailable.", "macro-note"));
+        }
       }
     } catch {
       if (!request.signal.aborted) host.replaceChildren(el("p", "Market reaction couldn’t load. Try checking for updates.", "macro-note"));
@@ -119,25 +144,43 @@
     }
   }
 
-  function showReleases() {
-    const region = areas.find(item => item.area === area.value);
-    reactionRequest?.abort();
-    if (!region) return;
+  function printValue(region, value, lower) {
+    if (lower != null) return numeric(lower) + "–" + numeric(value) + "%";
+    if (region.kind === "rates" || (region.kind === "jobs" && region.unit === "%")) return numeric(value) + "%";
+    return signed(value, region.unit);
+  }
+
+  function showReleases(region) {
     const calendar = el("p", undefined, "macro-note");
-    if (region.upcoming) calendar.append(el("span", "Next GDP release " + region.upcoming + " · "));
-    calendar.append(link("Official release calendar", region.calendar));
+    const upcoming = region.next_event;
+    if (upcoming) {
+      const releaseLabel = region.kind === "gdp" ? "GDP" : region.label.toLowerCase();
+      calendar.append(el("span", "Next " + releaseLabel + " · " + upcoming.date +
+        (upcoming.scheduled_at ? " · " + utcClock(upcoming.scheduled_at) : "") +
+        (upcoming.saved ? " · saved schedule" : "") + " · "));
+    } else {
+      calendar.append(el("span", "Next date unconfirmed · "));
+    }
+    calendar.append(link("Official release calendar", upcoming?.calendar || region.calendar));
     releases.replaceChildren(el("p", region.basis, "macro-note"));
+    const latestData = region.dataset_latest;
     if (!region.releases.length) {
+      if (latestData?.value != null) {
+        const line = el("p", undefined, "macro-note");
+        line.append(link("Latest official series", latestData.url),
+          el("span", " · " + latestData.period + " " + printValue(region, latestData.value)));
+        releases.append(line);
+      }
       releases.append(el("p", "Official release data is temporarily unavailable.", "macro-note"), calendar);
       return;
     }
     if (region.stale) releases.append(el("p", "Showing the last successful release check.", "macro-note"));
     const newest = region.releases[0];
-    if (region.dataset_latest && (region.dataset_latest.period !== newest.period || region.dataset_latest.value !== newest.value)) {
-      const {period, value} = region.dataset_latest;
+    if (latestData?.value != null && (latestData.period !== newest.period || latestData.value !== newest.value)) {
+      const {period, value} = latestData;
       const latest = el("p", undefined, "macro-note");
-      latest.append(link("Latest official series", region.dataset_latest.url), el("span", " · " + period + " " +
-        signed(value, "%") + ". Release values below are shown as published."));
+      latest.append(link("Latest official series", latestData.url), el("span", " · " + period + " " +
+        printValue(region, value) + ". The selected release is shown separately."));
       releases.append(latest);
     }
     const options = el("label", "Published estimate", "macro-estimate-control");
@@ -147,22 +190,34 @@
     picker.value = selected.date;
     options.append(picker);
     const details = el("div");
-    releases.append(options, details, calendar);
+    releases.append(calendar, options, details);
 
     function selectRelease(event) {
       activeRelease = region.area + event.date;
       const print = el("div", undefined, "macro-print");
-      print.append(el("span", event.period + " GDP"), el("strong", signed(event.value, "%")));
+      const label = region.kind === "rates" ? region.label : event.period + " " + region.label;
+      print.append(el("span", label), el("strong", printValue(region, event.value, event.range_low)));
       const info = el("p", publication(event) + " · ", "macro-note");
       info.append(link(region.publisher, event.url));
       details.replaceChildren(print, info);
+      if (event.stage === "Latest BLS series") {
+        details.append(el("p", "Latest BLS series values may include revisions since the release.", "macro-note"));
+      }
+      if (event.policy_change_bp != null) {
+        details.append(el("p", event.policy_change_bp === 0 ? "Rate held" :
+          "Rate change " + signed(event.policy_change_bp, "bp"), "macro-note"));
+      }
+      if (event.secondary) {
+        details.append(el("p", event.secondary.label + " " + numeric(event.secondary.value) + event.secondary.unit, "macro-note"));
+      }
       if (event.prior_print != null) {
         const change = event.value - event.prior_print;
-        details.append(el("p", "Prior estimate for the same quarter " + signed(event.prior_print, "%") +
+        details.append(el("p", "Prior estimate for the same period " + printValue(region, event.prior_print) +
           " · revision " + signed(change, "pp") + " (" + event.prior_print_date + ")", "macro-note"));
       }
       if (event.previous_quarter != null) {
-        details.append(el("p", "Previous quarter " + signed(event.previous_quarter, "%"), "macro-note"));
+        details.append(el("p", (region.kind === "gdp" ? "Previous quarter " : "Previous month ") +
+          printValue(region, event.previous_quarter), "macro-note"));
       }
       const reaction = el("div", undefined, "macro-reaction");
       reaction.setAttribute("aria-live", "polite");
@@ -173,6 +228,37 @@
     selectRelease(selected);
   }
 
+  async function loadReleases() {
+    releaseRequest?.abort();
+    reactionRequest?.abort();
+    const request = new AbortController();
+    releaseRequest = request;
+    const key = area.value + "/" + kind.value;
+    const query = new URLSearchParams({area: area.value, kind: kind.value});
+    if (key !== releaseKey) releases.replaceChildren(el("p", "Loading official releases…", "macro-note"));
+    try {
+      const data = await read("/api/macro/releases?" + query, request.signal);
+      if (request.signal.aborted) return;
+      releaseKey = key;
+      showReleases(data.areas[0]);
+    } catch {
+      if (!request.signal.aborted) {
+        if (key !== releaseKey) releases.replaceChildren(el("p", "This feed is temporarily unavailable.", "macro-note"));
+        throw Error("Release request unavailable");
+      }
+    }
+  }
+
+  async function loadMore() {
+    extendedLoaded = true;
+    try {
+      showPulse(await read("/api/macro/pulse?scope=extended"), extended);
+    } catch {
+      extendedLoaded = false;
+      if (!extended.querySelector("table")) extended.replaceChildren(el("p", "Additional prices are temporarily unavailable.", "macro-note"));
+    }
+  }
+
   async function update() {
     if (loading) return;
     loading = true;
@@ -181,16 +267,11 @@
     status.textContent = "Checking sources…";
     const results = await Promise.allSettled([
       read("/api/macro/pulse").then(showPulse),
-      read("/api/macro/releases").then(data => {
-        areas = data.areas;
-        area.disabled = false;
-        showReleases();
-      }),
+      loadReleases(),
+      ...(more.open ? [loadMore()] : []),
     ]);
-    for (const [index, host] of [pulse, releases].entries()) {
-      if (results[index].status === "rejected" && !host.querySelector("table, select")) {
-        host.replaceChildren(el("p", "This feed is temporarily unavailable.", "macro-note"));
-      }
+    if (results[0].status === "rejected" && !pulse.querySelector("table")) {
+      pulse.replaceChildren(el("p", "This feed is temporarily unavailable.", "macro-note"));
     }
     status.textContent = results.some(result => result.status === "rejected")
       ? "Some sources couldn’t refresh. Previously loaded values remain visible." : "";
@@ -199,10 +280,12 @@
     loading = false;
   }
 
-  area.onchange = () => {
+  const changeRelease = () => {
     activeRelease = "";
-    showReleases();
+    loadReleases().catch(() => { status.textContent = "The selected release couldn’t refresh."; });
   };
+  area.onchange = kind.onchange = changeRelease;
+  more.ontoggle = () => { if (more.open && !extendedLoaded) loadMore(); };
   refresh.onclick = update;
   setInterval(() => { if (!document.hidden) update(); }, 300_000);
   update();

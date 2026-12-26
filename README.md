@@ -33,22 +33,41 @@ New Zealand's sector view shows gross total returns from the exchange's broad S&
 
 ### Macro watch
 
-**Release & reaction** checks U.S., eurozone and Taiwan GDP publications every
-15 minutes while the live service receives requests. It combines BEA's public
-RSS, Eurostat's Euro indicators feed and statistics API, and Taiwan DGBAS's
-release archive and open quarterly GDP series. Each release keeps its
-published measure and any earlier print for the same quarter. Market moves
-use the last close before and first close after a known publication time.
-For a date-only release the panel shows the next-session move instead. These
-are observed equity moves in local currency and include all news in the window.
+**Release & reaction** covers GDP, inflation, jobs and policy decisions for the
+U.S., eurozone and Taiwan. Choose an economy and release to see the next
+official date, recent readings and the associated equity, currency or yield
+moves. GDP and other releases check for updates every 15 minutes while the app
+has traffic. Upcoming dates refresh hourly. When the BLS calendar download is
+unavailable, the app labels dates from the saved official schedule.
 
-**What changed today** reads the last two published observations for US
-Treasury yields, ECB EUR/USD, Taiwan central bank USD/TWD, and three equity
-benchmarks. TAIEX comes from TWSE. The S&P 500 and Euro Stoxx 50 reuse the
-dashboard's Yahoo Finance price source. Yield changes are in basis points.
-Market observations are cached for five minutes and show the source date.
-The free Render deployment uses on-demand refresh and an in-memory fallback
-to the last successful check. It refreshes on the next visit after sleeping.
+| Economy | GDP | Inflation and jobs | Rate decisions |
+|---|---|---|---|
+| U.S. | [BEA releases](https://www.bea.gov/news/schedule) | [BLS public API](https://www.bls.gov/developers/) for headline CPI, nonfarm payrolls and unemployment | [Federal Reserve statements and calendar](https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm) for the federal funds target range |
+| Eurozone | [Eurostat indicators and calendar](https://ec.europa.eu/eurostat/news/euro-indicators/release-calendar) | [Eurostat statistics API](https://ec.europa.eu/eurostat/web/user-guides/data-browser/api-data-access/api-introduction) and releases for headline HICP and unemployment | [ECB monetary policy decisions](https://www.ecb.europa.eu/press/govcdec/mopo/html/index.en.html) for the deposit facility rate |
+| Taiwan | [DGBAS publications and calendar](https://eng.stat.gov.tw/News_NoticeCalendar_EN.aspx) | DGBAS public releases for headline CPI and seasonally adjusted unemployment | [Central Bank of the Republic of China (Taiwan) releases](https://www.cbc.gov.tw/en/lp-448-2.html) for the discount rate |
+
+U.S. inflation and jobs figures come from the latest BLS series and may include
+revisions. For known publication times, reactions compare the last observation
+before the release with the first after it. The panel identifies when it uses a
+scheduled publication time or a next-session window. Each instrument shows its
+own dates. The moves include all news in the window.
+
+**What changed today** tracks 17 daily series. It reports changes over one and
+five published observations, with the source and observation date on every row.
+Yield changes use basis points and VIX changes use index points.
+
+| Data | Feed |
+|---|---|
+| U.S. 2- and 10-year Treasury yields | [U.S. Treasury daily par yields](https://home.treasury.gov/resource-center/data-chart-center/interest-rates) |
+| Euro area AAA 2- and 10-year yields, EUR/USD | [ECB Data Portal API](https://data.ecb.europa.eu/help/api/overview) |
+| USD/TWD and TAIEX | [Taiwan central bank](https://www.cbc.gov.tw/en/mp-2.html) and [Taiwan Stock Exchange](https://www.twse.com.tw/en/) |
+| S&P 500, Euro Stoxx 50, dollar index and VIX | [Yahoo Finance](https://finance.yahoo.com/) via yfinance. Symbols ^GSPC, ^STOXX50E, DX-Y.NYB and ^VIX. |
+| WTI, Brent and gold futures | Yahoo Finance via yfinance. Symbols CL=F, BZ=F and GC=F. |
+| Bitcoin, Ethereum and Dogecoin in USD | Yahoo Finance via yfinance. Symbols BTC-USD, ETH-USD and DOGE-USD. |
+
+Market observations are cached for five minutes. The app refreshes on demand,
+including after the Render service wakes. Macro and market feeds use public
+access without an API key.
 
 ### Deploy on Render
 

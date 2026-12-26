@@ -26,6 +26,7 @@ EURO_ATOM = EURO_NEWS + "?" + urlencode({
 })
 TREASURY = "https://home.treasury.gov/treasury-daily-interest-rate-xml-feed"
 ECB = "https://data.ecb.europa.eu/data/datasets/EXR/EXR.D.USD.EUR.SP00.A"
+ECB_CURVE = "https://www.ecb.europa.eu/stats/financial_markets_and_interest_rates/euro_area_yield_curves/html/index.en.html"
 CBC = "https://www.cbc.gov.tw/en/lp-700-2-1-60.html"
 TWSE = "https://www.twse.com.tw/en/trading/historical/fmtqik.html"
 ATOM = "{http://www.w3.org/2005/Atom}"
@@ -258,10 +259,23 @@ def treasury_points(month):
     return points
 
 
-def ecb_points():
-    text = download("https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A?lastNObservations=10&format=csvdata")
+def ecb_series(flow, key, start=None, end=None):
+    query = {"format": "csvdata"}
+    if start and end:
+        query.update(startPeriod=start.isoformat(), endPeriod=end.isoformat())
+    else:
+        query["lastNObservations"] = 10
+    text = download(f"https://data-api.ecb.europa.eu/service/data/{flow}/{key}?" + urlencode(query))
     return {row["TIME_PERIOD"]: value for row in csv.DictReader(StringIO(text))
-            if (value := number(row["OBS_VALUE"])) is not None and value > 0}
+            if (value := number(row["OBS_VALUE"])) is not None}
+
+
+def ecb_points(start=None, end=None):
+    return {day: rate for day, rate in ecb_series("EXR", "D.USD.EUR.SP00.A", start, end).items() if rate > 0}
+
+
+def ecb_yield(tenor, start=None, end=None):
+    return ecb_series("YC", f"B.U2.EUR.4F.G_N_A.SV_C_YM.SR_{tenor}Y", start, end)
 
 
 def cbc_points():

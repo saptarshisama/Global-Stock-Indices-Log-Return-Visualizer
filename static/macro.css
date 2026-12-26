@@ -40,6 +40,8 @@
 .macro-pulse a, .macro-pulse small { font: 11px/1.4 var(--serif); }
 .macro-pulse small { color: var(--muted); }
 .macro-pulse tr > :not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+.macro-more { margin-top: 12px; }
+.macro-more > summary { cursor: pointer; color: var(--blue); padding: 8px 0; }
 .macro-release-controls, .macro-estimate-control {
   display: flex;
   flex-wrap: wrap;
@@ -49,6 +51,8 @@
 }
 .macro-estimate-control { margin-top: 12px; }
 .macro-release-controls select, .macro-estimate-control select { max-width: 100%; min-height: 44px; }
+.macro-release-controls { display: grid; grid-template-columns: minmax(0, 96px) minmax(0, 1fr); }
+.macro-release-controls select { width: 100%; }
 .macro-estimate-control select { flex: 1 1 210px; min-width: 0; }
 .macro-print, .macro-reaction-line {
   display: flex;
@@ -61,6 +65,7 @@
 .macro-print strong { font: 700 24px var(--mono); }
 .macro-reaction { margin-top: 12px; padding: 10px; border: 1px solid var(--rule); background: var(--paper); }
 .macro-reaction-line strong:last-child:not(:first-child) { font-family: var(--mono); }
+.macro-secondary-move { border-top: 1px solid var(--rule); margin-top: 10px; padding-top: 8px; }
 @media (max-width: 760px) {
   .macro-grid { grid-template-columns: minmax(0, 1fr); }
   .macro-release-controls select, .macro-estimate-control select { font-size: 16px; }

@@ -3,6 +3,8 @@ from unittest import TestCase
 from unittest.mock import patch
 
 import macro
+import macro_calendars
+import macro_events
 import macro_sources as sources
 import webapp
 
@@ -57,7 +59,7 @@ class MacroTests(TestCase):
     def test_refresh_publishes_the_new_print_and_retains_last_good_on_failure(self):
         first = sources.release("2026 Q3", 14.36, "Advance estimate", "", "2026-10-30")
         later = sources.release("2026 Q3", 14.39, "Preliminary estimate", "", "2026-11-27")
-        with patch.object(macro, "_cache", {}), patch.dict(macro.RELEASE_READERS, {
+        with patch.object(macro, "_cache", {}), patch.object(macro_calendars, "calendar_entries", return_value=[]), patch.dict(macro.RELEASE_READERS, {
             "tw": lambda: ([first], None, None),
         }):
             self.assertEqual(macro.release_panel("tw")["releases"][0]["value"], 14.36)
@@ -76,3 +78,42 @@ class MacroTests(TestCase):
     def test_reaction_rejects_an_unknown_economy(self):
         response = webapp.app.test_client().get("/api/macro/reaction?area=unknown&date=2026-12-23")
         self.assertEqual(response.status_code, 400)
+
+    def test_fed_fractional_range_and_announced_changes(self):
+        statement = ("The Committee decided to raise the target range for the federal funds rate "
+                     "by 1/4 percentage point to 4 to 4-1/4 percent, in support of its mandate.")
+        self.assertEqual(macro_events.fed_range(statement), (4.0, 4.25))
+        self.assertEqual(macro_events.announced_move(statement), 25)
+        text = ("The Board decided to raise the discount rate, the rate on refinancing of secured loans, "
+                "and the rate on temporary accommodations by 0.125 percentage points from 2%, 2.375%, "
+                "and 4.25% to 2.125%, 2.5%, and 4.375%, respectively.")
+        self.assertEqual(macro_events.cbc_rate(text), 2.125)
+        self.assertEqual(macro_events.announced_move(text), 12.5)
+
+    def test_inflation_adapters_do_not_confuse_yoy_with_mom(self):
+        taiwan = ("The CPI in November 2026 increased 0.03% from the preceding month, "
+                  "and increased 2.53% compared with the same month of 2025.")
+        self.assertEqual(macro_events.taiwan_monthly_value("inflation", taiwan), 2.53)
+        jobs = ("The unemployment rate declined by 0.04 percentage points to 3.31% in November; "
+                "the seasonally adjusted unemployment rate remained at 3.33%.")
+        self.assertEqual(macro_events.taiwan_monthly_value("jobs", jobs), 3.33)
+
+    def test_calendar_preserves_date_only_and_exact_local_times(self):
+        events = list(macro_calendars.ical_items(
+            "BEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20270106\r\nSUMMARY:Flash estimate inflation euro area\r\n"
+            "END:VEVENT\r\nBEGIN:VEVENT\r\nDTSTART;TZID=America/New_York:20270108T083000\r\n"
+            "SUMMARY:Employment Situation for December 2026\r\nEND:VEVENT"))
+        euro = macro_calendars.ical_schedule(events[0][0], "")
+        self.assertEqual(euro["date"], "2027-01-06")
+        self.assertIsNone(euro["scheduled_at"])
+        us = macro_calendars.ical_schedule(events[1][0], "")
+        self.assertEqual(us["scheduled_at"], "2027-01-08T08:30:00-05:00")
+
+    def test_unsupported_release_type_is_rejected(self):
+        result = webapp.app.test_client().get("/api/macro/releases?area=us&kind=forecast")
+        self.assertEqual(result.status_code, 400)
+
+    def test_short_change_compares_the_sixth_latest_observation(self):
+        days = {f"2026-12-{i:02d}": value for i, value in enumerate([100, 101, 102, 103, 104, 110], 1)}
+        row = macro.daily_observation("Gold futures", days, "USD", "Yahoo Finance", "", "relative")
+        self.assertEqual((row["five_change"], row["five_date"]), (10.0, "2026-12-01"))

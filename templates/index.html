@@ -108,15 +108,26 @@
             <h3 id="macroPulseTitle">What changed today</h3>
             <p class="macro-note">Changes between the last two published observations. Markets update at different times.</p>
             <div id="macroPulse"><p class="macro-note" role="status">Loading market moves…</p></div>
+            <details class="macro-more" id="macroMore">
+              <summary>Rates, volatility, commodities &amp; crypto</summary>
+              <div id="macroExtended"><p class="macro-note" role="status">Loading more market moves…</p></div>
+            </details>
           </section>
           <section class="macro-panel" aria-labelledby="macroReleaseTitle">
             <h3 id="macroReleaseTitle">Release &amp; reaction</h3>
             <div class="macro-release-controls">
-              <label for="macroArea">GDP releases</label>
-              <select id="macroArea" disabled>
+              <label for="macroArea">Economy</label>
+              <select id="macroArea">
                 <option value="us">United States</option>
                 <option value="euro">Eurozone</option>
                 <option value="tw">Taiwan</option>
+              </select>
+              <label for="macroKind">Release</label>
+              <select id="macroKind">
+                <option value="gdp">GDP</option>
+                <option value="inflation">Inflation</option>
+                <option value="jobs">Jobs</option>
+                <option value="rates">Rate decision</option>
               </select>
             </div>
             <div id="macroReleases"><p class="macro-note" role="status">Loading official releases…</p></div>
