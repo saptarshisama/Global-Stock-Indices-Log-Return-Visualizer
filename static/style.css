@@ -265,6 +265,75 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
 .chart-guide:empty { display: none; }
 .chart-panels { margin-top: 20px; min-width: 0; }
 .chart-panels:has(> .region-chart) { display: grid; gap: 14px; }
+.return-comparison {
+  background: var(--chart-surface);
+  border: 1px solid var(--rule);
+}
+.return-comparison-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 12px;
+  color: var(--muted);
+  font: 12px var(--mono);
+}
+.return-comparison-controls input {
+  flex: 1 1 220px;
+  min-width: 0;
+  max-width: 350px;
+  font-size: 16px;
+}
+.return-comparison table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 14px;
+}
+.return-comparison :is(th, td) {
+  padding: 11px clamp(7px, 2vw, 18px);
+  border-top: 1px solid var(--rule);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.return-comparison thead th:first-child { width: 45%; }
+.return-comparison thead th:last-child { width: clamp(68px, 24%, 185px); }
+.return-comparison thead th {
+  background: var(--paper);
+  color: var(--muted);
+  font: 12px var(--mono);
+}
+.return-comparison tr > :last-child {
+  text-align: right;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.return-comparison tbody td:last-child { font-weight: 700; }
+.return-comparison tbody td:nth-child(2) { color: var(--ink-soft); }
+.return-comparison tbody th button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--blue);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: .16em;
+  cursor: pointer;
+}
+.return-comparison p { margin: 12px; }
+.return-comparison-more {
+  min-height: 44px;
+  margin: 12px;
+  padding: 0 12px;
+  background: var(--field);
+  border: 1px solid var(--field-rule);
+  color: var(--blue);
+  font: 13px var(--mono);
+  cursor: pointer;
+}
+.return-comparison-more:hover { background: var(--blue-light); }
 .region-chart, .analytic-panel {
   --plot-accent: #2555a6;
   --plot-fill: rgba(44, 98, 165, .17);

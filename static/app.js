@@ -2,6 +2,7 @@ const $ = id => document.getElementById(id);
 let payload=null, charts=[], chartForMarket=new Map(), hiddenMarkets=new Set(), loadSequence=0;
 let economyPayload=null;
 let rankedCountries = [], selectedCountry = "";
+let visibleReturnRows = [];
 
 function palette(){return document.documentElement.dataset.theme==="dark"
   ?{paper:"#171819",panel:"#1d1f21",ink:"#eeeae2",soft:"#d0cbc1",muted:"#aaa69d",grid:"#3d3e3e",blue:"#9bb4ff"}
@@ -269,6 +270,102 @@ function addLineChart(container, markets, title) {
 
 let rankPage = 0;
 let riskSelection = "";
+
+function marketReturnRow(market) {
+  const match = market.name.match(/^(.+) \(([^()]+)\)$/);
+  if (market.region === "Crypto") {
+    return {name: match?.[2] || market.name, country: "—", market};
+  }
+  const area = match?.[2];
+  const country = market.country || {USA: "United States", UK: "United Kingdom", HK: "Hong Kong"}[area]
+    || area || (market.name === "STOXX Europe 600" ? "Europe" : "—");
+  return {name: match?.[1] || market.name, country, market};
+}
+
+function returnComparison(container) {
+  const panel = document.createElement("div");
+  panel.className = "return-comparison";
+  const controls = document.createElement("div");
+  controls.className = "return-comparison-controls";
+  const search = document.createElement("input");
+  search.type = "search";
+  search.placeholder = "Search by market or country";
+  search.setAttribute("aria-label", "Search by market or country");
+  const count = document.createElement("span");
+  count.setAttribute("role", "status");
+  controls.append(search, count);
+
+  const table = document.createElement("table");
+  table.setAttribute("aria-label", "Cumulative USD returns by market and country");
+  const header = table.createTHead().insertRow();
+  for (const title of ["Market", "Country / area", "Return"]) {
+    const column = document.createElement("th");
+    column.scope = "col";
+    column.textContent = title;
+    header.append(column);
+  }
+  header.cells[2].setAttribute("aria-sort", "descending");
+  const body = table.createTBody();
+  const more = document.createElement("button");
+  more.type = "button";
+  more.className = "return-comparison-more";
+  const empty = document.createElement("p");
+  empty.textContent = "No markets match your search.";
+  panel.append(controls, table, empty, more);
+  container.append(panel);
+
+  const rows = payload.markets.map(marketReturnRow)
+    .sort((a, b) => b.market.return - a.market.return || a.name.localeCompare(b.name));
+  const initialLimit = 10;
+  let showAll = false;
+  function render() {
+    const query = search.value.trim().toLowerCase();
+    const matches = rows.filter(({name, country, market}) =>
+      `${name} ${country} ${market.name}`.toLowerCase().includes(query));
+    visibleReturnRows = showAll ? matches : matches.slice(0, initialLimit);
+    count.textContent = `${visibleReturnRows.length} of ${matches.length} markets`;
+    body.replaceChildren();
+    empty.hidden = matches.length > 0;
+    table.hidden = !empty.hidden;
+    more.hidden = matches.length <= initialLimit || showAll;
+    more.textContent = `Show all ${matches.length} markets`;
+    $("snapshot").disabled = visibleReturnRows.length === 0;
+    for (const {name, country, market} of visibleReturnRows) {
+      const row = body.insertRow();
+      const label = document.createElement("th");
+      label.scope = "row";
+      const sectorAction = window.sectorLabel(market.name);
+      if (sectorAction) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = name;
+        button.setAttribute("aria-label", `${name} · ${sectorAction}`);
+        button.onclick = () => window.openSectorDrivers(market, payload);
+        label.append(button);
+      } else {
+        label.textContent = name;
+      }
+      row.append(label);
+      row.insertCell().textContent = country;
+      const change = row.insertCell();
+      change.textContent = percent(market.return);
+      if (market.return) change.classList.add(market.return > 0 ? "positive" : "negative");
+    }
+  }
+  search.oninput = () => {
+    showAll = false;
+    render();
+  };
+  more.onclick = () => {
+    showAll = true;
+    render();
+    const nextRow = body.rows[initialLimit];
+    nextRow.tabIndex = -1;
+    nextRow.focus();
+  };
+  render();
+}
+
 function analyticPanel(container, label) {
   const panel = document.createElement("section");
   panel.className = "analytic-panel";
@@ -436,6 +533,7 @@ function riskChart(container) {
 }
 function draw(){
   charts.forEach(c=>c.destroy());charts=[];chartForMarket.clear();
+  visibleReturnRows = [];
   const box=$("chartPanels");box.replaceChildren();
   const type=$("chartType").value;
   if(type==="regions"){
@@ -445,10 +543,9 @@ function draw(){
     $("chartTitle").textContent="Regional market returns";
     $("chartHelp").textContent="Line: daily median USD return. Band: middle 50%. Each region has its own scale. Dates require at least half its markets to report.";
   } else if(type==="line"){
-    const regions = new Set(payload.markets.map(m => m.region));
-    addLineChart(box, payload.markets, regions.size === 1 ? payload.markets[0].region : "All markets");
-    $("chartTitle").textContent="Combined market returns";
-    $("chartHelp").textContent="Follow the median, select a market or compare individual lines. The median uses dates when at least half of the included markets reported.";
+    returnComparison(box);
+    $("chartTitle").textContent="Market & country returns";
+    $("chartHelp").textContent="Percentage gain or loss in USD over the selected period.";
   } else if(type==="bar"){
     rankedChart(box);$("chartTitle").textContent="Return ranking";
     $("chartHelp").textContent="Markets ordered by cumulative USD return over the selected period.";
@@ -456,11 +553,11 @@ function draw(){
     riskChart(box);$("chartTitle").textContent="Risk vs. return";
     $("chartHelp").textContent="Further right means more volatility. Higher means a larger cumulative USD return.";
   }
-  renderKey();$("snapshot").disabled=!charts.length;
+  renderKey();$("snapshot").disabled=!charts.length && !visibleReturnRows.length;
 }
 function renderKey(){
   const list=$("marketList");list.replaceChildren();
-  const lineMode = ["line", "regions"].includes($("chartType").value);
+  const lineMode = $("chartType").value === "regions";
   list.closest(".market-section").hidden = !lineMode;
   if (!lineMode) return;
   const query=$("marketSearch").value.trim().toLowerCase();
@@ -754,6 +851,7 @@ async function fetchPanel(url) {
 
 function marketPlaceholder(message) {
   payload = null;
+  visibleReturnRows = [];
   window.renderMarketAnalysis(null, message);
   charts.forEach(chart => chart.destroy());
   charts = [];
@@ -846,9 +944,10 @@ async function load(forceRefresh = false) {
   }
 }
 function snapshot() {
-  if (!charts.length || !payload) return;
+  if ((!charts.length && !visibleReturnRows.length) || !payload) return;
   const p = palette();
-  const width = Math.max(500, Math.min(1200, Math.max(...charts.map(chart => chart.width)) + 48));
+  const table = visibleReturnRows.length > 0;
+  const width = table ? 720 : Math.max(500, Math.min(1200, Math.max(...charts.map(chart => chart.width)) + 48));
   const inner = width - 48;
   const sections = charts.map(chart => {
     const entries = chart.$exportLegend || [];
@@ -859,7 +958,7 @@ function snapshot() {
   });
   const out = document.createElement("canvas");
   out.width = width * 2;
-  out.height = (86 + sections.reduce((sum, s) => sum + s.height, 0)) * 2;
+  out.height = (table ? 136 + visibleReturnRows.length * 34 : 86 + sections.reduce((sum, s) => sum + s.height, 0)) * 2;
   const ctx = out.getContext("2d");
   ctx.scale(2, 2);
   ctx.fillStyle = p.paper;
@@ -872,6 +971,7 @@ function snapshot() {
   ctx.fillText(`${payload.start} — ${payload.end}  ·  USD  ·  Yahoo Finance`, 24, 60, inner);
 
   let top = 82;
+  if (table) drawReturnSnapshot(ctx, width, top, p);
   for (const {chart, entries, columns, plotHeight, height} of sections) {
     ctx.fillStyle = p.grid;
     ctx.fillRect(24, top, inner, 1);
@@ -910,6 +1010,35 @@ function snapshot() {
   link.download = `market-returns-${payload.start}-to-${payload.end}.png`;
   link.href = out.toDataURL("image/png");
   link.click();
+}
+
+function drawReturnSnapshot(ctx, width, top, p) {
+  const right = width - 24;
+  const country = Math.round(width * 0.56);
+  ctx.font = "bold 13px monospace";
+  ctx.fillStyle = p.muted;
+  ctx.fillText("Market", 24, top + 19);
+  ctx.fillText("Country / area", country, top + 19);
+  ctx.textAlign = "right";
+  ctx.fillText("Return", right, top + 19);
+  const theme = getComputedStyle(document.documentElement);
+  const up = theme.getPropertyValue("--green");
+  const down = theme.getPropertyValue("--red");
+  visibleReturnRows.forEach((row, index) => {
+    const y = top + 29 + index * 34;
+    ctx.fillStyle = p.grid;
+    ctx.fillRect(24, y, right - 24, 1);
+    ctx.textAlign = "left";
+    ctx.fillStyle = p.ink;
+    ctx.font = "15px Georgia, serif";
+    ctx.fillText(row.name, 24, y + 22, country - 42);
+    ctx.fillStyle = p.soft;
+    ctx.fillText(row.country, country, y + 22, right - country - 92);
+    ctx.textAlign = "right";
+    ctx.fillStyle = row.market.return > 0 ? up : row.market.return < 0 ? down : p.ink;
+    ctx.font = "bold 14px monospace";
+    ctx.fillText(percent(row.market.return), right, y + 22);
+  });
 }
 $("period").addEventListener("change",()=>$("customDates").hidden=$("period").value!=="custom");
 $("refresh").addEventListener("click",()=>load(true));$("chartType").addEventListener("change",()=>payload&&draw());
