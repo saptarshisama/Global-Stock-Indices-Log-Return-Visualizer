@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/static/sectors.css">
   <link rel="stylesheet" href="/static/trends.css">
   <link rel="stylesheet" href="/static/currency.css">
+  <link rel="stylesheet" href="/static/macro.css">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 </head>
 <body>
@@ -57,6 +58,7 @@
       <nav class="section-links" aria-label="Dashboard sections">
         <a href="#chartTitle">Return charts</a>
         <a href="#marketAnalysis">Market analysis</a>
+        <a href="#macroWatch">Macro watch</a>
         <a href="#economyTitle">Regional economy</a>
         <a href="#countryExplorer">Country economy &amp; trade</a>
       </nav>
@@ -96,6 +98,32 @@
         <section id="view-correlation" role="tabpanel" aria-labelledby="tab-correlation" hidden><h3>Market co-movement</h3><div id="correlationLens"></div></section>
       </section>
       <dialog id="sectorDrivers" aria-label="Index sector drivers"></dialog>
+      <section class="macro-watch" aria-labelledby="macroWatch">
+        <div class="macro-heading">
+          <h2 id="macroWatch">Macro watch</h2>
+          <button id="macroRefresh" class="snapshot-button" type="button">Check for updates</button>
+        </div>
+        <div class="macro-grid">
+          <section class="macro-panel" aria-labelledby="macroPulseTitle">
+            <h3 id="macroPulseTitle">What changed today</h3>
+            <p class="macro-note">Changes between the last two published observations. Markets update at different times.</p>
+            <div id="macroPulse"><p class="macro-note" role="status">Loading market moves…</p></div>
+          </section>
+          <section class="macro-panel" aria-labelledby="macroReleaseTitle">
+            <h3 id="macroReleaseTitle">Release &amp; reaction</h3>
+            <div class="macro-release-controls">
+              <label for="macroArea">GDP releases</label>
+              <select id="macroArea" disabled>
+                <option value="us">United States</option>
+                <option value="euro">Eurozone</option>
+                <option value="tw">Taiwan</option>
+              </select>
+            </div>
+            <div id="macroReleases"><p class="macro-note" role="status">Loading official releases…</p></div>
+          </section>
+        </div>
+        <p class="macro-note" id="macroStatus" role="status"></p>
+      </section>
       <section class="market-section">
         <div class="market-heading"><div><div class="eyebrow">MARKET KEY</div><h2>Find a market</h2></div><input id="marketSearch" type="search" placeholder="Search markets…" aria-label="Search markets"></div>
         <p class="market-list-hint">Open a region to browse markets. Searching opens matching results.</p>
@@ -138,5 +166,6 @@
   <script src="/static/correlation.js"></script>
   <script src="/static/signals.js"></script>
   <script src="/static/app.js"></script>
+  <script src="/static/macro.js"></script>
 </body>
 </html>

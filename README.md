@@ -31,6 +31,25 @@ Taiwan's annual profile uses a 2025 snapshot from Taiwan's statistics agency and
 
 New Zealand's sector view shows gross total returns from the exchange's broad S&P/NZX All sector series for dates in its public chart history. The panel links to S&P's published monthly NZX 50 attribution.
 
+### Macro watch
+
+**Release & reaction** checks U.S., eurozone and Taiwan GDP publications every
+15 minutes while the live service receives requests. It combines BEA's public
+RSS, Eurostat's Euro indicators feed and statistics API, and Taiwan DGBAS's
+release archive and open quarterly GDP series. Each release keeps its
+published measure and any earlier print for the same quarter. Market moves
+use the last close before and first close after a known publication time.
+For a date-only release the panel shows the next-session move instead. These
+are observed equity moves in local currency and include all news in the window.
+
+**What changed today** reads the last two published observations for US
+Treasury yields, ECB EUR/USD, Taiwan central bank USD/TWD, and three equity
+benchmarks. TAIEX comes from TWSE. The S&P 500 and Euro Stoxx 50 reuse the
+dashboard's Yahoo Finance price source. Yield changes are in basis points.
+Market observations are cached for five minutes and show the source date.
+The free Render deployment uses on-demand refresh and an in-memory fallback
+to the last successful check. It refreshes on the next visit after sleeping.
+
 ### Deploy on Render
 
 The app needs a Python backend because price histories and FX rates are fetched

@@ -14,10 +14,12 @@ from urllib.request import Request, urlopen
 from flask import Flask, jsonify, render_template, request
 
 import index_comparison as data
+from macro import macro_bp
 from sectors import SECTOR_COVERAGE, sectors_bp
 
 app = Flask(__name__)
 app.register_blueprint(sectors_bp)
+app.register_blueprint(macro_bp)
 _cache = {}
 _cache_lock = Lock()
 _economy_cache = {}

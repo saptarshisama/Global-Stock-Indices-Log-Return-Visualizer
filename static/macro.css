@@ -1,0 +1,67 @@
+.macro-watch {
+  margin: 24px 0;
+  padding-top: 18px;
+  border-top: 2px solid var(--ink);
+}
+.macro-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.macro-heading h2 {
+  margin: 0;
+  font: 500 clamp(28px, 4vw, 42px)/1.1 var(--serif);
+  letter-spacing: -.035em;
+}
+.macro-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 14px;
+}
+.macro-panel {
+  min-width: 0;
+  padding: clamp(12px, 2.2vw, 20px);
+  border: 1px solid var(--rule);
+  background: var(--panel);
+}
+.macro-panel h3 { margin: 0 0 8px; font-size: 22px; }
+.macro-note { color: var(--muted); font: 13px/1.45 var(--serif); margin: 7px 0; }
+.macro-note:empty { display: none; }
+.macro-panel a { color: var(--blue); text-underline-offset: .16em; }
+.macro-pulse { width: 100%; border-collapse: collapse; font-size: 14px; }
+.macro-pulse th, .macro-pulse td { border-bottom: 1px solid var(--rule); padding: 8px 4px; }
+.macro-pulse thead th { color: var(--muted); font: 12px var(--mono); }
+.macro-pulse th:first-child { text-align: left; }
+.macro-pulse tbody th :is(span, a),
+.macro-pulse td :is(span, small) { display: block; }
+.macro-pulse a, .macro-pulse small { font: 11px/1.4 var(--serif); }
+.macro-pulse small { color: var(--muted); }
+.macro-pulse tr > :not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+.macro-release-controls, .macro-estimate-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font: 12px var(--mono);
+}
+.macro-estimate-control { margin-top: 12px; }
+.macro-release-controls select, .macro-estimate-control select { max-width: 100%; min-height: 44px; }
+.macro-estimate-control select { flex: 1 1 210px; min-width: 0; }
+.macro-print, .macro-reaction-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.macro-print { margin-top: 12px; border-top: 1px solid var(--rule); padding-top: 10px; }
+.macro-print strong { font: 700 24px var(--mono); }
+.macro-reaction { margin-top: 12px; padding: 10px; border: 1px solid var(--rule); background: var(--paper); }
+.macro-reaction-line strong:last-child:not(:first-child) { font-family: var(--mono); }
+@media (max-width: 760px) {
+  .macro-grid { grid-template-columns: minmax(0, 1fr); }
+  .macro-release-controls select, .macro-estimate-control select { font-size: 16px; }
+}
