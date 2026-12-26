@@ -33,8 +33,10 @@ ATOM = "{http://www.w3.org/2005/Atom}"
 MS_DATA = "{http://schemas.microsoft.com/ado/2007/08/dataservices}"
 
 
-def download(url):
-    request = Request(url, headers={"User-Agent": "MarketReturnsDashboard/1.0"})
+def download(url, *, headers=None):
+    if headers is None:
+        headers = {"User-Agent": "MarketReturnsDashboard/1.0"}
+    request = Request(url, headers=headers)
     with urlopen(request, timeout=7) as response:
         content = response.read(2_000_001)
         if len(content) > 2_000_000:

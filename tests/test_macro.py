@@ -105,7 +105,7 @@ class MacroTests(TestCase):
         }
         event = macro_calendars.scheduled("2026-12-04", "", "08:30", "America/New_York")
         with patch.object(macro_events, "bls_series", side_effect=OSError("Unavailable")), patch.object(
-            macro_events, "download", side_effect=lambda url: csv[url.rsplit("=", 1)[-1]],
+            macro_events, "download", side_effect=lambda url, *, headers: csv[url.rsplit("=", 1)[-1]],
         ), patch.object(macro_calendars, "bls_schedule", return_value={"2026-11": event}):
             releases, _, latest = macro_events.us_statistics("jobs")
         self.assertEqual(latest["value"], -6)

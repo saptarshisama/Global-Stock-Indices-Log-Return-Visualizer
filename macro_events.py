@@ -39,7 +39,7 @@ def bls_series(identifier):
 
 
 def fred_series(identifier):
-    data = download(FRED + "graph/fredgraph.csv?id=" + identifier)
+    data = download(FRED + "graph/fredgraph.csv?id=" + identifier, headers={"Accept": "text/csv"})
     rows = csv.DictReader(StringIO(data))
     return {row["observation_date"][:7]: value for row in rows
             if (value := number(row.get(identifier))) is not None}
