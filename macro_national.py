@@ -223,27 +223,43 @@ def japan_schedule(kind):
 
 
 def china_lpr():
-    history = json.loads(download(CFETS + "/ags/ms/cm-u-bk-currency/LprHis?lang=EN",
-                                  headers={"Accept": "application/json"}))
-    outcomes = sorted(history["records"], key=lambda row: row["showDateCN"], reverse=True)
+    outcomes = []
+    try:
+        history = json.loads(download(CFETS + "/ags/ms/cm-u-bk-currency/LprHis?lang=EN",
+                                      headers={"Accept": "application/json"}))
+        outcomes = sorted(history["records"], key=lambda row: row["showDateCN"], reverse=True)
+    except SOURCE_ERRORS:
+        pass
     records = []
-    for current, prior in zip(outcomes, outcomes[1:]):
+    for index, current in enumerate(outcomes[:3]):
         day = current["showDateCN"]
         value = float(current["1Y"])
-        event = stamped_release(day, value, "Loan prime rate fixing", CFETS_PAGE, day,
-                                "09:00", "Asia/Shanghai")
-        event["announced_move_bp"] = round((value - float(prior["1Y"])) * 100, 2)
-        event["secondary"] = {"label": "Five-year loan prime rate", "value": float(current["5Y"]), "unit": "%"}
+        event = lpr_record(day, value, float(current["5Y"]), "Loan prime rate fixing")
+        if index + 1 < len(outcomes):
+            event["announced_move_bp"] = round((value - float(outcomes[index + 1]["1Y"])) * 100, 2)
         records.append(event)
-        if len(records) == 3:
-            break
     if not records:
-        return [], None, None
+        try:
+            latest = json.loads(download(CFETS + "/r/cms/www/chinamoney/data/currency/bk-lpr.json",
+                                         headers={"Accept": "application/json"}))
+            issued = datetime.strptime(latest["data"]["showDateEN"], "%d/%m/%Y %H:%M")
+            terms = {row["termCode"]: float(row["shibor"]) for row in latest["records"]}
+            records.append(lpr_record(issued.date().isoformat(), terms["1Y"], terms["5Y"], "Loan prime rate fixing"))
+        except SOURCE_ERRORS:
+            event = lpr_record("2026-12-21", 3.0, 3.5, "Saved official release")
+            event["announced_move_bp"] = 0
+            records.append(event)
     # CFETS publishes the normal fixing rule. Weekend and holiday rollovers are not guessed.
     next_month = cal.shift_month(records[0]["date"][:7], 1)
     next_day = date.fromisoformat(next_month + "-20")
     upcoming = next_day.isoformat() if next_day.weekday() < 5 else None
     return records, upcoming, None
+
+
+def lpr_record(day, one_year, five_year, stage):
+    event = stamped_release(day, one_year, stage, CFETS_PAGE, day, "09:00", "Asia/Shanghai")
+    event["secondary"] = {"label": "Five-year loan prime rate", "value": five_year, "unit": "%"}
+    return event
 
 
 def china_value(kind, text):

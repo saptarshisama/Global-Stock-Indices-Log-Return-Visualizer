@@ -159,6 +159,20 @@ class MacroTests(TestCase):
         self.assertEqual([(event["period"], event["date"]) for event in records], [("2026-10", "2026-11-20")])
         self.assertEqual(latest["period"], "2026-11")
 
+    def test_china_lpr_survives_history_feed_failure(self):
+        latest = (
+            '{"data":{"showDateEN":"21/12/2026 9:00"},'
+            '"records":[{"termCode":"1Y","shibor":"3.00"},{"termCode":"5Y","shibor":"3.50"}]}'
+        )
+        with patch.object(macro_national, "download", side_effect=[OSError("Unavailable"), latest]):
+            records, upcoming, _ = macro_national.china_lpr()
+        self.assertEqual((records[0]["value"], records[0]["secondary"]["value"]), (3.0, 3.5))
+        self.assertEqual(upcoming, "2027-01-20")
+        with patch.object(macro_national, "download", side_effect=OSError("Unavailable")):
+            records, _, _ = macro_national.china_lpr()
+        self.assertEqual(records[0]["stage"], "Saved official release")
+        self.assertEqual(records[0]["date"], "2026-12-21")
+
     def test_japan_gdp_archive_preserves_quarter_and_units(self):
         points = macro_national.japan_gdp_numbers("Quarter,Real GDP\n2026/ 1- 3.,0.5\n4- 6.,0.6\n7- 9.,-0.2\n")
         self.assertEqual(points, {"2026 Q1": 0.5, "2026 Q2": 0.6, "2026 Q3": -0.2})
