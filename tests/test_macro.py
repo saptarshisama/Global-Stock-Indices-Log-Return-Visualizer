@@ -202,3 +202,87 @@ class MacroTests(TestCase):
         days = {f"2026-12-{i:02d}": value for i, value in enumerate([100, 101, 102, 103, 104, 110], 1)}
         row = macro.daily_observation("Gold futures", days, "USD", "Yahoo Finance", "", "relative")
         self.assertEqual((row["five_change"], row["five_date"]), (10.0, "2026-12-01"))
+
+class ReleaseCoverageTests(TestCase):
+    def test_eurostat_tables_distinguish_quarterly_growth_from_annual_growth(self):
+        from bs4 import BeautifulSoup
+        from macro_eurostat import comparison_table
+
+        page = BeautifulSoup("""
+            <table>
+              <tr><th colspan="5">Growth rates of GDP in volume</th></tr>
+              <tr><th></th><th colspan="2">Compared with the previous quarter</th>
+                  <th colspan="2">Compared with the same quarter of the previous year</th></tr>
+              <tr><th></th><th>2026Q2</th><th>2026Q3</th><th>2026Q2</th><th>2026Q3</th></tr>
+              <tr><th>Germany *</th><td>0.3</td><td>−0.1</td><td>1.5</td><td>1.0</td></tr>
+              <tr><th>Switzerland</th><td>0.4</td><td>:</td><td>2.1</td><td>2.0</td></tr>
+            </table>
+        """, "html.parser")
+        self.assertEqual(comparison_table(page, "gdp", "2026 Q3"), ("2026 Q3", {"Germany": (-0.1, 0.3)}))
+        self.assertEqual(comparison_table(page, "gdp", "2026 Q4"), (None, {}))
+
+    def test_eurostat_unemployment_uses_rates_instead_of_headcounts(self):
+        from bs4 import BeautifulSoup
+        from macro_eurostat import comparison_table
+
+        page = BeautifulSoup("""
+            <table>
+              <tr><th colspan="5">Seasonally adjusted unemployment, totals</th></tr>
+              <tr><th rowspan="2"></th><th colspan="2">Rates (%)</th><th colspan="2">Thousands</th></tr>
+              <tr><th>Sept-26</th><th>Oct-26</th><th>Sept-26</th><th>Oct-26</th></tr>
+              <tr><th>Norway</th><td>4.8</td><td>4.7 p</td><td>140</td><td>137</td></tr>
+            </table>
+        """, "html.parser")
+        self.assertEqual(comparison_table(page, "jobs", "2026-10"), ("2026-10", {"Norway": (4.7, 4.8)}))
+
+    def test_archive_preserves_the_national_print_until_a_newer_period_is_released(self):
+        import macro_gap_sources as gap
+
+        with patch.object(gap, "date", wraps=macro.date) as today:
+            today.today.return_value = macro.date(2026, 12, 31)
+            compared = sources.release("2026 Q3", -0.1, "Eurostat country comparison", "https://example.org",
+                                       "2026-12-07")
+            new_reading = {"period": "2026 Q4", "value": 0.8}
+            rows, _, latest = gap.with_archive("CHE", "gdp", ([compared], None, new_reading))
+            self.assertEqual((rows[0]["date"], rows[0]["value"]), ("2026-11-30", 0.2))
+            self.assertEqual(latest, new_reading)
+            released = [sources.release("2026 Q4", 0.8, "Eurostat country comparison", "https://example.org",
+                                        "2027-01-15")]
+            self.assertEqual(gap.with_archive("CHE", "gdp", (released, None, new_reading))[0], released)
+
+    def test_sidra_unemployment_is_joined_to_the_survey_end_month(self):
+        import macro_gap_sources as gap
+
+        payload = '[{}, {"D3C": "202611", "V": "5.0"}, {"D3C": "202610", "V": "5.1"}]'
+        date = macro_calendars.scheduled("2026-12-29", gap.IBGE_BULLETINS, period="2026-11")
+        with patch.object(gap, "download", return_value=payload), patch.object(macro_world, "date", wraps=macro.date) as today:
+            today.today.return_value = macro.date(2026, 12, 31)
+            events, _, latest = gap.brazil_releases("jobs", [date])
+        self.assertEqual((events[0]["date"], events[0]["value"], latest["period"]), ("2026-12-29", 5.0, "2026-11"))
+
+    def test_official_calendars_preserve_known_time_and_deadline(self):
+        import macro_gap_sources as gap
+
+        china = gap.official_schedule("CHN", "gdp")[0]
+        singapore = gap.official_schedule("SGP", "rates")[0]
+        self.assertEqual(china["scheduled_at"], "2027-01-18T10:00:00+08:00")
+        self.assertEqual((singapore["date_basis"], singapore["date"]), ("deadline", "2027-01-29"))
+        self.assertIsNone(singapore["scheduled_at"])
+        self.assertEqual(macro.release_reader("arg", "rates", []), ([], None, None))
+
+    def test_eurostat_bulletin_backfills_jobs_when_the_feed_is_throttled(self):
+        import macro_eurostat as comparison
+
+        with (
+            patch.object(macro, "_cache", {}),
+            patch.object(comparison, "date", wraps=macro.date) as today,
+            patch.object(comparison, "feed_entries", side_effect=OSError("429")),
+            patch.object(macro.events, "euro_statistics", side_effect=OSError("429")),
+            patch.object(macro.world, "euro_country_series", side_effect=OSError("429")),
+        ):
+            today.today.return_value = macro.date(2026, 12, 31)
+            euro, _, _ = macro.release_reader("euro", "jobs", [])
+            germany, calendar, _ = macro.release_reader("deu", "jobs", [])
+        self.assertEqual((euro[0]["value"], germany[0]["value"]), (6.6, 4.1))
+        self.assertEqual((germany[0]["date"], calendar["date"]), ("2026-12-02", "2027-01-07"))
+        self.assertIsNone(germany[0]["published_at"])

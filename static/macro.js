@@ -164,6 +164,7 @@
       const when = upcoming.date_basis === "deadline" ? "by " + upcoming.date :
         upcoming.date_basis === "range" ? upcoming.date + " to " + upcoming.end_date : upcoming.date;
       calendar.append(el("span", "Next " + releaseLabel + " · " + when +
+        (upcoming.schedule_label ? " · " + upcoming.schedule_label : "") +
         (upcoming.scheduled_at ? " · " + releaseClock(upcoming.scheduled_at, region.zone) : "") +
         (upcoming.saved ? " · saved schedule" : "") +
         (upcoming.provisional ? " · usual fixing day, subject to holidays" : "") + " · "));
@@ -193,7 +194,8 @@
       const {period, value} = latestData;
       const latest = el("p", undefined, "macro-note");
       latest.append(link("Latest official series", latestData.url), el("span", " · " + period + " " +
-        printValue(region, value) + ". The selected release is shown separately."));
+        printValue(region, value) + (latestData.basis && latestData.basis !== region.basis
+          ? " · " + latestData.basis : "")));
       releases.append(latest);
     }
     const options = el("label", "Published estimate", "macro-estimate-control");
@@ -213,6 +215,7 @@
       const info = el("p", publication(event, region) + " · ", "macro-note");
       info.append(link(event.publisher || region.publisher, event.url));
       details.replaceChildren(print, info);
+      if (event.basis && event.basis !== region.basis) details.append(el("p", event.basis, "macro-note"));
       if (event.stage === "Latest BLS series" || event.series_current) {
         details.append(el("p", "Series values may include revisions since the release.", "macro-note"));
       }

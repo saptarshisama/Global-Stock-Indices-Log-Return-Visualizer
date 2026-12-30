@@ -13,7 +13,9 @@ from flask import Blueprint, jsonify, request
 from index_comparison import _close_series
 import macro_calendars as calendars
 import macro_events as events
+import macro_eurostat as comparison
 import macro_national as national
+import macro_gap_sources as fresh
 import macro_world as world
 import macro_sources as source
 
@@ -99,7 +101,7 @@ def event_calendar(area, kind):
         code = AREAS[area]["code"]
         if kind == "rates" and code in world.EURO_MEMBERS:
             return calendars.ECB_CAL
-        return national.schedule_url(code, kind)
+        return fresh.source_calendar(code, kind) or national.schedule_url(code, kind)
     if kind == "rates":
         return {"us": calendars.FED_CAL, "euro": calendars.ECB_CAL, "tw": calendars.CBC_NEWS}[area]
     if area == "us":
@@ -112,6 +114,8 @@ def new_release_details(code, kind):
                     "CHN": "National Bureau of Statistics of China", "IND": "India NSO / MoSPI",
                     "CAN": "Statistics Canada", "NZL": "Stats NZ", "AUS": "Australian Bureau of Statistics"}
     if kind == "rates":
+        if code in fresh.POLICY_FRAMEWORKS:
+            return fresh.POLICY_FRAMEWORKS[code][:3]
         if code in world.EURO_MEMBERS:
             return RELEASE_DETAILS["rates"]["euro"]
         return {
@@ -137,69 +141,124 @@ def new_release_details(code, kind):
     return basis, publisher, "%"
 
 
+def euro_country_release(area, code, kind, schedule):
+    feed, _, _ = cached("eurostat-comparison-feed", 900, comparison.feed_entries)
+    editions, _, _ = cached(f"eurostat-comparisons-{kind}", 900, lambda: (
+        comparison.comparison_releases(kind, feed or []),))
+    country = AREAS[area]["name"]
+    reports, following = comparison.records_for_country(kind, country, editions[0] if editions else [])
+    if kind == "jobs" and not reports:
+        reports, following = comparison.saved_jobs_comparison(country)
+    result = []
+    latest = None
+    try:
+        points, dataset = world.euro_country_series(code, kind)
+        url = "https://ec.europa.eu/eurostat/databrowser/view/" + dataset + "/default/table"
+        # Country CPI and labour calendars can refer to a differently defined national measure.
+        # Attribute HICP and harmonized unemployment figures only to the bulletin carrying them.
+        if kind == "gdp":
+            result, _, latest = world.series_from_calendar(points, schedule, url, "Eurostat")
+        elif points:
+            period = max(points)
+            latest = {"period": period, "value": points[period], "url": url}
+    except world.SOURCE_ERRORS:
+        pass
+    by_date = {item["date"]: item for item in [*result, *reports]}
+    if latest:
+        latest["basis"] = {
+            "gdp": "Real GDP · quarter over quarter", "inflation": "Headline HICP · year over year",
+            "jobs": "Unemployment rate · Eurostat harmonized series",
+        }[kind]
+    return sorted(by_date.values(), key=lambda item: item["date"], reverse=True)[:3], following, latest
+
+
 def release_reader(area, kind, schedule):
     if area not in CORE_AREAS:
         code = AREAS[area]["code"]
         if kind == "rates" and code in world.EURO_MEMBERS:
             return events.rate_releases("euro")
+        if kind == "rates" and code in fresh.POLICY_FRAMEWORKS:
+            return [], None, None
         try:
-            specific = national.national_release(code, kind)
+            international = international_release(area, code, kind, schedule)
         except world.SOURCE_ERRORS:
-            if code in ("GBR", "JPN", "CHN", "IND", "NZL"):
+            if (code, kind) not in fresh.ARCHIVE and (code, kind) not in fresh.UNDATED:
                 raise
-            specific = None
-        if specific and (specific[0] or specific[2]):
-            return specific
-        if kind == "rates":
-            return world.bis_policy(code, schedule)
-        if code in ("CHN", "IND"):
-            # A harmonized quarterly estimate or unemployment series has a different basis here.
-            return [], None, None
-        if code in world.EURO_MEMBERS:
-            points, dataset = world.euro_country_series(code, kind)
-            return world.series_from_calendar(points, schedule,
-                "https://ec.europa.eu/eurostat/databrowser/view/" + dataset + "/default/table", "Eurostat")
-        data_sources = {
-            "gdp": [(lambda: world.oecd_series(code, kind), world.OECD_DOC, "OECD", None),
-                    (lambda: world.gem_series(code, kind), world.WORLD_BANK_GEM, "World Bank", None)],
-            "inflation": [(lambda: world.prices_bis(code), "https://data.bis.org/topics/CPI", "BIS", None),
-                          (lambda: world.gem_series(code, kind), world.WORLD_BANK_GEM, "World Bank", None)],
-            "jobs": [(lambda: world.oecd_series(code, kind), world.OECD_DOC, "OECD", None),
-                     (lambda: world.gem_series(code, kind), world.WORLD_BANK_GEM, "World Bank", None),
-                     (lambda: world.labour_ilo(code, schedule), "https://ilostat.ilo.org/data/", "ILOSTAT",
-                      "Unemployment rate · national survey")],
-        }[kind]
-        available = []
-        exact_periods = {event.get("period") for event in schedule if not event.get("date_basis") and event["date"] <= date.today().isoformat()}
-        for reader, url, publisher, basis in data_sources:
-            try:
-                points = reader()
-            except world.SOURCE_ERRORS:
-                continue
-            if points:
-                # Prefer the latest available observation. Prefer an exact dated match on ties.
-                period = max(points)
-                available.append((period, period in exact_periods, points, url, publisher, basis))
-                if period in exact_periods:
-                    break
-        if not available:
-            return [], None, None
-        _, _, points, url, publisher, basis = max(available, key=lambda result: result[:2])
-        records, upcoming, latest = world.series_from_calendar(points, schedule, url, publisher)
-        for record in records:
-            record.update(basis=basis)
-        return records, upcoming, {**latest, "publisher": publisher, "basis": basis}
+            international = [], None, None
+        return fresh.with_archive(code, kind, international)
     if kind == "gdp":
         return RELEASE_READERS[area]()
     if kind == "rates":
         return events.rate_releases(area)
-    return {"us": events.us_statistics, "euro": events.euro_statistics, "tw": events.taiwan_statistics}[area](kind)
+    if area == "euro":
+        entries, _, _ = cached("eurostat-comparison-feed", 900, comparison.feed_entries)
+        try:
+            readings, upcoming, latest = events.euro_statistics(kind, entries or [])
+        except world.SOURCE_ERRORS:
+            if kind != "jobs":
+                raise
+            readings, upcoming, latest = [], None, None
+        if kind == "jobs" and not readings:
+            readings, upcoming = comparison.saved_jobs_comparison("Eurozone")
+        return readings, upcoming, latest
+    return {"us": events.us_statistics, "tw": events.taiwan_statistics}[area](kind)
+
+
+def international_release(area, code, kind, schedule):
+    try:
+        specific = (fresh.brazil_releases(kind, schedule) if code == "BRA" and kind in fresh.SIDRA_SERIES
+                    else national.national_release(code, kind))
+    except world.SOURCE_ERRORS:
+        if code in ("GBR", "JPN", "CHN", "IND", "NZL"):
+            raise
+        specific = None
+    if specific and (specific[0] or specific[2]):
+        return specific
+    if kind == "rates":
+        return world.bis_policy(code, schedule)
+    if code in ("CHN", "IND"):
+        # A harmonized quarterly estimate or unemployment series has a different basis here.
+        return [], None, None
+    if code in comparison.COMPARISON_COUNTRIES and (kind != "inflation" or code in world.EURO_MEMBERS):
+        described = euro_country_release(area, code, kind, schedule)
+        if described[0] or described[2]:
+            return described
+    data_sources = {
+        "gdp": [(lambda: world.oecd_series(code, kind), world.OECD_DOC, "OECD", None),
+                (lambda: world.gem_series(code, kind), world.WORLD_BANK_GEM, "World Bank", None)],
+        "inflation": [(lambda: world.prices_bis(code), "https://data.bis.org/topics/CPI", "BIS", None),
+                      (lambda: world.gem_series(code, kind), world.WORLD_BANK_GEM, "World Bank", None)],
+        "jobs": [(lambda: world.oecd_series(code, kind), world.OECD_DOC, "OECD", None),
+                 (lambda: world.gem_series(code, kind), world.WORLD_BANK_GEM, "World Bank", None),
+                 (lambda: world.labour_ilo(code, schedule), "https://ilostat.ilo.org/data/", "ILOSTAT",
+                  "Unemployment rate · national survey")],
+    }[kind]
+    available = []
+    exact_periods = {event.get("period") for event in schedule if not event.get("date_basis") and event["date"] <= date.today().isoformat()}
+    for reader, url, publisher, basis in data_sources:
+        try:
+            points = reader()
+        except world.SOURCE_ERRORS:
+            continue
+        if points:
+            # Prefer the latest available observation. Prefer an exact dated match on ties.
+            period = max(points)
+            available.append((period, period in exact_periods, points, url, publisher, basis))
+            if period in exact_periods:
+                break
+    if not available:
+        return [], None, None
+    _, _, points, url, publisher, basis = max(available, key=lambda result: result[:2])
+    records, upcoming, latest = world.series_from_calendar(points, schedule, url, publisher)
+    for record in records:
+        record.update(basis=basis)
+    return records, upcoming, {**latest, "publisher": publisher, "basis": basis}
 
 
 def release_panel(area, kind="gdp"):
     config = AREAS[area]
     label = RELEASE_KINDS[kind]
-    if kind == "rates" and area == "sgp":
+    if kind == "rates" and area in ("sgp", "arg"):
         label = "Policy decision"
     elif kind == "rates" and area == "chn":
         label = "Lending rate fixing"
@@ -210,8 +269,15 @@ def release_panel(area, kind="gdp"):
     if area not in CORE_AREAS:
         code = config["code"]
         basis, publisher, unit = new_release_details(code, kind)
-        calendar_reader = (lambda: calendars.calendar_entries("euro", "rates")) if (
-            kind == "rates" and code in world.EURO_MEMBERS) else lambda: national.economic_schedule(code, kind)
+        if kind == "rates" and code in world.EURO_MEMBERS:
+            calendar_reader = lambda: calendars.calendar_entries("euro", "rates")
+        else:
+            def calendar_reader():
+                official = fresh.official_schedule(code, kind)
+                try:
+                    return [*national.economic_schedule(code, kind), *official]
+                except world.SOURCE_ERRORS:
+                    return official
         # An empty official schedule can mean no date is published. Cache that result too.
         schedules, _when, _stale = cached(f"schedule-{area}-{kind}", 3600, lambda: (calendar_reader(),))
         schedule = schedules[0] if schedules else []
@@ -222,13 +288,17 @@ def release_panel(area, kind="gdp"):
     result, checked, stale = cached(f"release-{area}-{kind}", 900, lambda: release_reader(area, kind, schedule))
     releases, upcoming, latest = result if result else ([], None, None)
     if upcoming:
-        if area == "chn" and kind == "rates":
+        if isinstance(upcoming, dict):
+            schedule = [*schedule, upcoming]
+        elif area == "chn" and kind == "rates":
             schedule = [*schedule, {**calendars.scheduled(upcoming, calendar, "09:00", "Asia/Shanghai"),
                                      "provisional": True}]
         else:
             schedule = [*schedule, calendars.scheduled(upcoming, calendar)]
     now = datetime.now(ZoneInfo(config["zone"]))
-    future = [event for event in schedule if event.get("end_date", event["date"]) >= now.date().isoformat()
+    release_dates = {event["date"] for event in releases}
+    future = [event for event in schedule if event["date"] not in release_dates
+              and event.get("end_date", event["date"]) >= now.date().isoformat()
               and (not event["scheduled_at"] or datetime.fromisoformat(event["scheduled_at"]) >= now)]
     next_event = min(future, key=lambda event: (event["date"], not bool(event["scheduled_at"])), default=None)
     ordered = sorted(releases, key=lambda event: event["date"], reverse=True)
@@ -250,7 +320,9 @@ def release_panel(area, kind="gdp"):
             "prior_print_date": prior["date"] if prior else None,
             "policy_change_bp": policy_change,
         })
-    if latest and latest.get("basis"):
+    if with_revisions and with_revisions[0].get("basis"):
+        basis = with_revisions[0]["basis"]
+    elif latest and latest.get("basis"):
         basis = latest["basis"]
     if latest and latest.get("publisher"):
         publisher = latest["publisher"]
@@ -259,7 +331,9 @@ def release_panel(area, kind="gdp"):
         "basis": basis, "publisher": publisher, "calendar": calendar,
         "benchmark": config["market"], "zone": config["zone"], "checked_at": checked, "stale": stale,
         "coverage_note": ("The MAS sets policy through the Singapore dollar exchange-rate band."
-                          if area == "sgp" and kind == "rates" else None),
+                          if area == "sgp" and kind == "rates"
+                          else fresh.POLICY_FRAMEWORKS[config["code"]][3]
+                          if area == "arg" and kind == "rates" else None),
         "upcoming": next_event["date"] if next_event else None, "next_event": next_event,
         "dataset_latest": latest, "releases": with_revisions,
     }

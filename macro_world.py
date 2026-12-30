@@ -20,7 +20,8 @@ SOURCE_ERRORS = (OSError, HTTPException, ValueError, KeyError, TypeError, BadZip
 GROUPS = {"namer": "North America", "latam": "Latin America", "emea": "EMEA", "apac": "Asia Pacific"}
 EURO_CODES = dict(zip("AUT BEL DEU ESP FIN FRA GRC ITA NLD PRT".split(),
                       "AT BE DE ES FI FR EL IT NL PT".split()))
-EURO_MEMBERS = EURO_CODES.keys()
+EURO_MEMBERS = frozenset(EURO_CODES)
+EURO_CODES.update({"CHE": "CH", "DNK": "DK", "NOR": "NO", "POL": "PL", "SWE": "SE"})
 # Local time of the regular cash equity close. Fund proxies use their actual US listing hours.
 CLOCKS = {
     "CAN": ("America/Toronto", 16, 0), "BRA": ("America/Sao_Paulo", 17, 0),

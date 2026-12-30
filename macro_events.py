@@ -103,7 +103,7 @@ def euro_monthly_value(kind, title, summary):
     return number(matched[1]) if matched else None
 
 
-def euro_statistics(kind):
+def euro_statistics(kind, entries=None):
     latest = None
     try:
         data = json.loads(download(EURO_DATA + EURO_SERIES[kind]))
@@ -113,9 +113,11 @@ def euro_statistics(kind):
                   "url": "https://ec.europa.eu/eurostat/databrowser/view/" + EURO_SERIES[kind].split("?")[0] + "/default/table"}
     except (OSError, ValueError, KeyError):
         pass
-    feed = ET.fromstring(download(EURO_ATOM))
+    if entries is None:
+        feed = ET.fromstring(download(EURO_ATOM))
+        entries = feed.findall(f"{ATOM}entry")
     results = []
-    for event in feed.findall(f"{ATOM}entry"):
+    for event in entries:
         title = event.findtext(f"{ATOM}title", "")
         summary = plain_text(event.findtext(f"{ATOM}summary", ""))
         value = euro_monthly_value(kind, title, summary)

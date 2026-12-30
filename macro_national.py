@@ -751,8 +751,8 @@ def china_schedule(kind):
             if len(cells) < 14:
                 continue
             title = cells[1].lower()
-            national = "press conference on national economic performance" in title
-            prices = "consumer price" in title and "producer price" in title
+            national = "national economic performance" in title and "statistical communiqué" not in title
+            prices = "monthly report on consumer price" in title
             if (kind == "inflation" and not prices) or (kind in ("gdp", "jobs") and not national):
                 continue
             for month, label in enumerate(cells[2:14], 1):

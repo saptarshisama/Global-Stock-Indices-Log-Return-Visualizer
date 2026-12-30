@@ -67,8 +67,10 @@ a reaction only when a published date matches its reporting period. Where the BI
 provides a rate change with an effective date alone, the app labels the effective-date
 window. Coverage varies by country and series, and the app identifies unpublished
 dates or missing readings. Saved official snapshots carry the original publication date when a publisher's live endpoint cannot be read.
-China’s first 2027 GDP, CPI and jobs release dates were still
-unconfirmed in the official calendars at rollout.
+Country GDP, HICP and unemployment can also use the dated figures in Eurostat’s
+country comparison tables. Brazil’s GDP and unemployment use IBGE’s SIDRA API.
+See the [43-economy coverage audit](docs/macro-release-coverage.md) for measured
+coverage and remaining gaps.
 
 U.S. inflation and jobs figures come from the latest BLS series and may include
 revisions. When the BLS API is unavailable, the app uses the same series from the
